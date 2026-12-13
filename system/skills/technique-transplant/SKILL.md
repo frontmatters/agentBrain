@@ -9,8 +9,8 @@ description: >-
   layout or motion, "apply that technique to our components", redesign in the
   style of X, or transplant a top site's UX pattern — even if they don't say
   "harvest" or "technique". Standalone: works with zero other skills; opportunistically
-  uses harvest / sitescope / uxray / frontend-design when they are installed.
-related: [hallmark, uxray]
+  uses sitescope / frontend-design when they are installed.
+related: [hallmark]
 ---
 
 # technique-transplant
@@ -54,7 +54,7 @@ Goal: enough of the *rendered* page to read its technique. You need pixels
 - Scroll-animated hero/feature bands are frequently `<canvas>`/video and won't
   screenshot statically — that's fine, you're after the *pattern*, not a frame.
 
-> **Enhancement:** if the `harvest` or `sitescope` skill is installed, use it
+> **Enhancement:** if the `sitescope` skill is installed, use it
 > for capture instead — it gives rate-safe, structured page shells. This skill
 > only reimplements the minimum inline.
 
@@ -123,9 +123,6 @@ a11y-conscious brand. Prove it; don't eyeball it.
   `document.fonts.check("700 40px 'Display Face'")`.
 - **Motion honesty:** `prefers-reduced-motion` must disable the choreography;
   never animate layout properties (animate `transform`/`opacity`); ease-out.
-
-> **Enhancement:** if `uxray` is installed, run it in `polish` mode for the full
-> 12-axis audit + fix-loop instead of the inline axe check.
 
 ## Rules
 

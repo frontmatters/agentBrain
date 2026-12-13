@@ -2,14 +2,11 @@
 set -euo pipefail
 FACTORY="${FACTORY_PATH:-$PWD}"
 [ "${1:-}" = --confirm ] || { echo 'factory-rollback: destructive; rerun with --confirm' >&2; exit 2; }
-# bash 3.2 (macOS default) has no mapfile/readarray: same result via read.
-V=()
-while IFS= read -r _fb_line; do V+=("$_fb_line"); done < <(python3 - "$FACTORY/factory.json" <<'PY'
-import json,sys
-d=json.load(open(sys.argv[1])); print(d['lanes']['live'])
-PY
-)
-LIVE="${V[0]/#\~/$HOME}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Lanes come from the shared profile normalizer, so a composite factory
+# (lanes under `framework`) rolls back the same way as a standard one.
+LIVE="$(python3 "$ROOT/factory-profile.py" "$FACTORY" | python3 -c 'import json,sys; print(json.load(sys.stdin)["lanes"]["live"] or "")')"
+[ -n "$LIVE" ] || { echo 'factory-rollback: no live lane configured' >&2; exit 2; }
 REF_FILE="$FACTORY/R&D/logs/factory-previous-live-ref"
 [ -s "$REF_FILE" ] || { echo 'factory-rollback: no recorded previous live ref' >&2; exit 2; }
 REF=$(tr -d '[:space:]' < "$REF_FILE")

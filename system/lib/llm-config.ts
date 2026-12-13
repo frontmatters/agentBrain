@@ -14,7 +14,7 @@
  */
 
 import { join } from "path";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 /** The private layer on disk: vault/ (current name) or local/ (older installs). */
 export function localDir(root: string): string {
@@ -36,15 +36,72 @@ export interface LlmConfig {
 const LOCAL_ENDPOINT =
   /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i;
 
-/** Ollama proxies `:cloud` models to Ollama's cloud: localhost endpoint, non-local inference. */
+/** Ollama proxies cloud models to Ollama's cloud: localhost endpoint, non-local inference.
+ *  Ollama names them by the tag `cloud` (`glm-5.3:cloud`) or a tag ending in `-cloud`
+ *  (`gpt-oss:120b-cloud`). */
 export function isCloudModel(model: string): boolean {
-  return /:cloud$/i.test(model.trim());
+  return /:(?:[^:]*-)?cloud$/i.test(model.trim());
 }
 
-/** True when the endpoint is not local, or the model is a `:cloud` model:
- *  the data-exit rule applies (policy) and the caller must disclose. */
-export function isCloud(cfg: LlmConfig): boolean {
-  return !LOCAL_ENDPOINT.test(cfg.endpoint) || isCloudModel(cfg.model);
+/** True when the endpoint is a loopback address: http(s)://localhost, 127.0.0.1 or [::1]. */
+export function isLoopback(endpoint: string): boolean {
+  return LOCAL_ENDPOINT.test(endpoint);
+}
+
+/** Own hardware the owner trusts as private, from vault/config/trusted-endpoints.json:
+ *  {"hosts": ["box-a", "100.64.0.7"]}. Exact hostnames or IPv4 only — no wildcards, no
+ *  CIDR, no IPv6 (ignored: a bracketed literal never equals a bare entry), so one typo
+ *  can never widen trust to a whole network. Missing or malformed file = no trusted
+ *  hosts (fail closed: everything remote stays cloud).
+ *  Entries must round-trip through URL's own hostname parser unchanged: that catches
+ *  ambiguous forms a browser/fetch would read differently than the literal string (e.g.
+ *  "100.064.0.7", read back as the octal-looking "100.52.0.7"). The round-trip alone
+ *  still lets a bare "." or "-", or a trailing-dot FQDN, through unscathed (verified: both
+ *  Bun and Node preserve them), so a leading/trailing "." or "-" is rejected explicitly
+ *  too — those are typos or DNS-root-dot forms, never a host anyone actually means to
+ *  list. */
+export function loadTrustedHosts(brainRoot?: string): string[] {
+  const root = brainRoot ?? process.env.AGENTBRAIN_DIR;
+  if (!root) return [];
+  try {
+    const raw = JSON.parse(readFileSync(join(localDir(root), "config", "trusted-endpoints.json"), "utf8"));
+    const hosts: unknown[] = Array.isArray(raw?.hosts) ? raw.hosts : [];
+    return hosts
+      .filter((h): h is string => typeof h === "string" && /^[a-z0-9.-]+$/i.test(h))
+      .map((h) => h.toLowerCase())
+      .filter((h) => !/^[.-]|[.-]$/.test(h))
+      .flatMap((h) => {
+        try {
+          const n = new URL(`http://${h}/`).hostname;
+          return n === h.toLowerCase() ? [n] : [];
+        } catch {
+          return [];
+        }
+      });
+  } catch {
+    return [];
+  }
+}
+
+/** Loopback, or an http(s) URL whose exact hostname is on the trusted list.
+ *  URLs with embedded credentials are never trusted. */
+export function isLocalOrTrusted(endpoint: string, trusted: readonly string[] = []): boolean {
+  if (isLoopback(endpoint)) return true;
+  let u: URL;
+  try { u = new URL(endpoint); } catch { return false; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  if (u.username || u.password) return false;
+  return trusted.includes(u.hostname.toLowerCase());
+}
+
+/** True when the endpoint is neither local nor trusted own hardware, or the model is a
+ *  `:cloud` model: the data-exit rule applies (policy) and the caller must disclose.
+ *  Callers without a list get the owner's file via $AGENTBRAIN_DIR, read fresh on every
+ *  call: without that env the list is empty, so a remote endpoint stays cloud (safe
+ *  direction); a passing caller sees an edit to trusted-endpoints.json apply immediately,
+ *  with no cache to invalidate. */
+export function isCloud(cfg: LlmConfig, trusted: readonly string[] = loadTrustedHosts()): boolean {
+  return !isLocalOrTrusted(cfg.endpoint, trusted) || isCloudModel(cfg.model);
 }
 
 /** Pick the first genuinely local model from an ollama /api/tags list. */
@@ -124,10 +181,12 @@ function valid(cfg: unknown): cfg is LlmConfig {
 }
 
 /** Resolve the API key for a config: env var first, then a keychain lookup.
- * Darwin uses `security`; other platforms try `secret-tool`. Returns
- * undefined when neither is configured or found. */
+ * Darwin uses `security` (only the keychain at $AGENTBRAIN_KEYCHAIN when that
+ * is set, else the default search list); other platforms try `secret-tool`.
+ * Returns undefined when neither is configured or found. The one key lookup:
+ * model-call.ts uses it too, so a platform branch lands once. */
 export async function resolveApiKey(
-  cfg: LlmConfig,
+  cfg: Pick<LlmConfig, "api_key_env" | "api_key_keychain">,
 ): Promise<string | undefined> {
   if (cfg.api_key_env) {
     const fromEnv = process.env[cfg.api_key_env];
@@ -137,7 +196,8 @@ export async function resolveApiKey(
     const { $ } = await import("bun");
     try {
       if (process.platform === "darwin") {
-        const r = await $`security find-generic-password -s ${cfg.api_key_keychain} -w`.quiet();
+        const keychain = process.env.AGENTBRAIN_KEYCHAIN ? [process.env.AGENTBRAIN_KEYCHAIN] : [];
+        const r = await $`security find-generic-password -s ${cfg.api_key_keychain} -w ${keychain}`.quiet();
         const out = r.stdout.toString().trim();
         if (out) return out;
       } else {
@@ -159,6 +219,8 @@ export async function probeOllama(
   timeoutMs = 600,
 ): Promise<LlmConfig | null> {
   try {
+    // Loopback to the local Ollama daemon, which only speaks plain HTTP.
+    // nosemgrep: typescript.react.security.react-insecure-request.react-insecure-request
     const res = await fetch("http://127.0.0.1:11434/api/tags", {
       signal: AbortSignal.timeout(timeoutMs),
     });

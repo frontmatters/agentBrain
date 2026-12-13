@@ -16,9 +16,10 @@ set -euo pipefail
 TOOLPATHS_DIR="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../lib" && pwd)"
 # shellcheck disable=SC1091
 . "$TOOLPATHS_DIR/_toolpaths.sh"
+# shellcheck disable=SC1091
+. "$TOOLPATHS_DIR/addons-path.sh"
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-BIN="$ROOT/system/addons/shorthand/bin/shorthand"
+BIN="$(addon_dir shorthand)/bin/shorthand"
 
 [ -x "$BIN" ] || { echo "check-shorthand: addon not present — skip (PASS)"; exit 0; }
 command -v bun >/dev/null 2>&1 || { echo "check-shorthand: bun not on PATH — skip (PASS)"; exit 0; }

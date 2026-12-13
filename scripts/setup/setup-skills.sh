@@ -6,7 +6,7 @@
 # Sources (both, alias-aware so `brain use dev|live` flips them):
 #   - public framework skills: <brain>/system/skills/<name>/SKILL.md
 #   - private personal skills:  <vault>/skills/<name>/SKILL.md (vault from scripts/lib/vault.sh)
-# Targets (only the agents whose config dir exists):
+# Targets (only the agents whose CLI is installed: `<cli> --version` succeeds):
 #   - Claude Code:  ~/.claude/skills/<name>
 #   - Copilot CLI:  ~/.copilot/skills/<name>
 # Pi's full config is handled by configure-pi.sh; sync-addons also updates Pi's
@@ -15,7 +15,6 @@
 #
 # Safety: only ever creates/removes symlinks that point INTO the brain. A pre-existing
 # entry that is NOT a brain symlink is left untouched (never clobber the user's own skill).
-# Safe to re-run (idempotent).
 
 set -euo pipefail
 
@@ -28,6 +27,9 @@ ROOT_DIR="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.." && pwd)"
 VAULT="${VAULT:-$ROOT_DIR}"
 # shellcheck source=scripts/lib/vault.sh
 . "$ROOT_DIR/scripts/lib/vault.sh"
+
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$ROOT_DIR/scripts/lib/agent-dirs.sh"
 VAULT_DIR="$(vault_dir "$VAULT")"
 AGENT_HOME="${AGENTBRAIN_HOME:-$HOME}"
 BRAIN="${BRAIN_ALIAS:-$AGENT_HOME/agentBrain}"
@@ -115,8 +117,8 @@ fi
 # an editor, a previous partial install, or a clean test fixture. Require the
 # actual CLI (and a successful --version probe) before wiring that agent.
 AGENTS=(
-	"${AGENT_HOME}/.claude|claude|${AGENT_HOME}/.claude/skills|Claude Code"
-	"${AGENT_HOME}/.copilot|copilot|${AGENT_HOME}/.copilot/skills|Copilot CLI"
+	"$(claude_config_dir)|claude|$(claude_skills_dir)|Claude Code"
+	"$(copilot_dir)|copilot|$(copilot_skills_dir)|Copilot CLI"
 )
 
 for _entry in "${AGENTS[@]}"; do
@@ -140,7 +142,7 @@ done
 # and the install did not skip Pi. A pi binary on PATH is not enough: syncing
 # into a Pi dir that does not exist yet creates it with one skill, and every
 # later check then takes Pi as wired and demands all of them.
-_pi_dir="${PI_CONFIG_DIR:-$AGENT_HOME/.pi/agent}"
+_pi_dir="$(pi_agent_dir)"
 if [ "$MODE" = "sync-addons" ] && [ "${AGENTBRAIN_SKIP_PI:-0}" != 1 ] && [ -d "$_pi_dir" ] \
 	&& command -v pi &>/dev/null && pi --version </dev/null >/dev/null 2>&1; then
 	sync_addons_for_agent "$_pi_dir/skills" "Pi"

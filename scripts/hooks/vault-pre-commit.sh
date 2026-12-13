@@ -17,6 +17,7 @@
 #      catch it after the fact, and a pushed secret stays in the history.
 #   3. check-nda.sh --staged: owner material outside its space
 #   4. check-intake.sh --staged: invisible characters carried in from outside
+#   5. check-vault-space-egress.py --staged: explicit space metadata and archives
 #   The full check-vault-content.sh (wikilinks too) scans the entire tree and
 #   would slow every commit, so it stays in doctor.
 #
@@ -57,6 +58,13 @@ while IFS= read -r -d '' path; do
   [[ "$path" == *.md ]] && staged+=("$path")
 done < <(git diff --cached --name-only -z --diff-filter=ACMR)
 
+# An archive can be staged without any Markdown. Check it before the early exit.
+EGRESS_CHECK="$BRAIN_DIR/scripts/checks/check-vault-space-egress.py"
+if [ ! -f "$EGRESS_CHECK" ] || ! python3 "$EGRESS_CHECK" --staged "$VAULT_DIR"; then
+  echo "✗ pre-commit (vault/) BLOCKED: space-egress check failed." >&2
+  exit 1
+fi
+
 if [[ ${#staged[@]} -eq 0 ]]; then
   exit 0
 fi
@@ -80,20 +88,49 @@ if [ "$fail" -ne 0 ]; then
   exit 1
 fi
 
+# run_layer <label> <header> <indent> <cmd...>: run one layer's check with its
+# output in a private temp file, and on failure print the header (if any) and
+# the indented output to stderr. The output quotes what the check found (a
+# secret, an owner name), so it must not sit at a fixed, world-readable /tmp
+# path: mktemp makes a 0600 file with a random name, and the EXIT trap removes
+# it on every path. No private file, no check: block rather than fall back.
+LAYER_TMP=""
+trap 'rm -f "${LAYER_TMP:-}"' EXIT
+run_layer() {
+  local label="$1" header="$2" indent="$3"; shift 3
+  if ! LAYER_TMP="$(mktemp "${TMPDIR:-/tmp}/agentbrain-$label.XXXXXX")"; then
+    echo "✗ pre-commit (vault/) BLOCKED: cannot create a private temp file for the $label check (TMPDIR=${TMPDIR:-/tmp})." >&2
+    exit 1
+  fi
+  if "$@" >"$LAYER_TMP" 2>&1; then
+    rm -f "$LAYER_TMP"; LAYER_TMP=""
+    return 0
+  fi
+  echo "" >&2
+  [ -z "$header" ] || echo "$header" >&2
+  sed "s/^/$indent/" "$LAYER_TMP" >&2
+  rm -f "$LAYER_TMP"; LAYER_TMP=""
+  return 1
+}
+
 # --- layer 2: plaintext-secret scan -----------------------------------------
 # Missing checkout or missing check → don't block on infrastructure; doctor
 # remains the backstop. A present check that FAILS does block.
+# The check resolves its vault from its own location, which is the checkout
+# behind BRAIN_DIR/scripts and not necessarily BRAIN_DIR's vault (a fixture
+# brain links scripts/ to a real checkout). Hand it the vault resolved above.
 SECRET_CHECK="$BRAIN_DIR/scripts/checks/check-vault-private.sh"
 if [ -x "$SECRET_CHECK" ]; then
-  if ! bash "$SECRET_CHECK" >/tmp/agentbrain-secret-scan.$$ 2>&1; then
-    echo "" >&2
-    echo "✗ pre-commit (vault/) BLOCKED: possible plaintext secret in the vault." >&2
-    sed 's/^/    /' /tmp/agentbrain-secret-scan.$$ >&2
-    rm -f /tmp/agentbrain-secret-scan.$$
+  # An empty AGENTBRAIN_VAULT would fall through to the check's own checkout.
+  if [ -z "$VAULT_DIR" ]; then
+    echo "✗ pre-commit (vault/) BLOCKED: no vault resolved for the secret scan." >&2
+    exit 1
+  fi
+  if ! run_layer secret-scan "✗ pre-commit (vault/) BLOCKED: possible plaintext secret in the vault." "    " \
+      env AGENTBRAIN_VAULT="$VAULT_DIR" bash "$SECRET_CHECK"; then
     echo "  Bypass (use sparingly): COMMIT_SKIP_VALIDATE=1 git commit …" >&2
     exit 1
   fi
-  rm -f /tmp/agentbrain-secret-scan.$$
 fi
 
 # --- layer 3: owner material outside its space ------------------------------
@@ -101,14 +138,10 @@ fi
 # vault/.nda-allow, so this blocks what is NEW. Staged-only, so it stays cheap.
 NDA_CHECK="$BRAIN_DIR/scripts/checks/check-nda.sh"
 if [ -x "$NDA_CHECK" ]; then
-  if ! bash "$NDA_CHECK" --staged >/tmp/agentbrain-nda.$$ 2>&1; then
-    echo "" >&2
-    sed 's/^/  /' /tmp/agentbrain-nda.$$ >&2
-    rm -f /tmp/agentbrain-nda.$$
+  if ! run_layer nda "" "  " bash "$NDA_CHECK" --staged; then
     echo "  Bypass (use sparingly): COMMIT_SKIP_VALIDATE=1 git commit …" >&2
     exit 1
   fi
-  rm -f /tmp/agentbrain-nda.$$
 fi
 
 # --- layer 4: invisible characters carried in from outside -------------------
@@ -118,13 +151,9 @@ fi
 # so this gates what is new.
 INTAKE_CHECK="$BRAIN_DIR/scripts/checks/check-intake.sh"
 if [ -x "$INTAKE_CHECK" ]; then
-  if ! bash "$INTAKE_CHECK" --staged >/tmp/agentbrain-intake.$$ 2>&1; then
-    echo "" >&2
-    sed 's/^/  /' /tmp/agentbrain-intake.$$ >&2
-    rm -f /tmp/agentbrain-intake.$$
+  if ! run_layer intake "" "  " bash "$INTAKE_CHECK" --staged; then
     echo "  Fix zero-width residue: bash $INTAKE_CHECK --fix <file>" >&2
     echo "  Bypass (use sparingly): COMMIT_SKIP_VALIDATE=1 git commit …" >&2
     exit 1
   fi
-  rm -f /tmp/agentbrain-intake.$$
 fi

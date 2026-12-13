@@ -1,6 +1,7 @@
+import "./setup";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -176,4 +177,73 @@ test("register() preserves unrelated keys in a shared settings.json (gemini)", a
   const keys = Object.keys(cfg.mcpServers ?? {});
   assert.equal(keys.length, 1);
   assert.ok(cfg.mcpServers[keys[0]].command, "registered server entry has a command");
+});
+
+// agentBrain runs inside WSL, so process.platform is "linux" and the win32 arm
+// never runs for a Windows user: Windows Claude Desktop must be reached from WSL.
+// No Windows here: a fake profile under a temp dir, plus stub cmd.exe and
+// wslpath on PATH answering the way the real tools do. The Windows paths come
+// from scripts/lib/windows.sh, the same helper the shell side uses.
+test("WSL: Windows Claude Desktop (classic + Store) gets a wsl.exe entry, merged and backed up", async () => {
+  const { targets, detected, register, unregister } = await import("../register");
+  const root = mkdtempSync(join(tmpdir(), "ab-mcp-wsl-"));
+  const c = join(root, "mnt", "c");
+  const prof = join(c, "Users", "winuser");
+  const bin = join(root, "bin");
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(join(c, "Program Files"), { recursive: true });
+  const classic = join(prof, "AppData", "Roaming", "Claude");
+  const store = join(prof, "AppData", "Local", "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude");
+  mkdirSync(classic, { recursive: true });
+  mkdirSync(store, { recursive: true });
+  // Notepad saves UTF-8 with a BOM; the merge must still read the file.
+  writeFileSync(join(classic, "claude_desktop_config.json"), "\uFEFF" + JSON.stringify({ mcpServers: { other: { command: "x" } }, globalShortcut: "Ctrl+Space" }));
+  writeFileSync(join(bin, "cmd.exe"),
+    `#!/bin/sh\nfor a; do l="$a"; done\ncase "$l" in *USERPROFILE*) printf 'C:\\\\Users\\\\winuser\\r\\n' ;; *ProgramFiles*) printf 'C:\\\\Program Files\\r\\n' ;; esac\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "wslpath"),
+    `#!/bin/sh\n[ "$1" = -u ] || exit 1\nr="\${2#C:\\\\}"\nprintf '%s/%s\\n' "${c}" "$(printf '%s' "$r" | tr '\\\\' '/')"\n`, { mode: 0o755 });
+  const saved = { PATH: process.env.PATH, WSL: process.env.WSL_DISTRO_NAME, H: process.env.AGENTBRAIN_WIN_HOME, B: process.env.AGENTBRAIN_BUN };
+  process.env.PATH = `${bin}:/usr/bin:/bin`;
+  process.env.WSL_DISTRO_NAME = "Ubuntu";
+  process.env.AGENTBRAIN_BUN = "/home/demo/.bun/bin/bun";
+  delete process.env.AGENTBRAIN_WIN_HOME;
+  try {
+    const t = targets(mkdtempSync(join(tmpdir(), "ab-mcp-wslhome-")));
+    const win = t.find((x) => x.id === "claude-desktop-windows");
+    const msix = t.find((x) => x.id === "claude-desktop-windows-store");
+    assert.ok(win, "Windows Claude Desktop must be a target from WSL");
+    assert.ok(msix, "the Store (MSIX) build must be a target when its package dir exists");
+    assert.equal(win!.configPath, join(classic, "claude_desktop_config.json"));
+    assert.equal(msix!.configPath, join(store, "claude_desktop_config.json"));
+    assert.equal(detected(win!), true);
+
+    await register(win!, "/home/demo/agentBrain");
+    const cfg = JSON.parse(readFileSync(win!.configPath, "utf8"));
+    assert.deepEqual(cfg.mcpServers.agentbrain, {
+      command: "wsl.exe",
+      args: ["-d", "Ubuntu", "--exec", "/home/demo/.bun/bin/bun", "/home/demo/agentBrain/system/addons/agentbrain-mcp/src/server.ts"],
+    });
+    assert.ok(cfg.mcpServers.other, "other servers are kept");
+    assert.equal(cfg.globalShortcut, "Ctrl+Space", "other settings are kept");
+    const backups = readdirSync(classic).filter((f) => f.startsWith("claude_desktop_config.json.bak-"));
+    assert.equal(backups.length, 1, "the file is backed up before the first write");
+    assert.match(readFileSync(join(classic, backups[0]), "utf8"), /"other"/);
+
+    await register(win!, "/home/demo/agentBrain"); // unchanged: no second backup
+    assert.equal(readdirSync(classic).filter((f) => f.startsWith("claude_desktop_config.json.bak-")).length, 1);
+
+    assert.equal(await unregister(win!), true);
+    assert.ok(JSON.parse(readFileSync(win!.configPath, "utf8")).mcpServers.other);
+
+    // Off WSL nothing Windows-side appears, even with the stubs on PATH.
+    delete process.env.WSL_DISTRO_NAME;
+    if (!/microsoft/i.test((() => { try { return readFileSync("/proc/version", "utf8"); } catch { return ""; } })())) {
+      assert.equal(targets(root).some((x) => x.id.startsWith("claude-desktop-windows")), false);
+    }
+  } finally {
+    process.env.PATH = saved.PATH;
+    if (saved.WSL === undefined) delete process.env.WSL_DISTRO_NAME; else process.env.WSL_DISTRO_NAME = saved.WSL;
+    if (saved.H !== undefined) process.env.AGENTBRAIN_WIN_HOME = saved.H;
+    if (saved.B === undefined) delete process.env.AGENTBRAIN_BUN; else process.env.AGENTBRAIN_BUN = saved.B;
+  }
 });

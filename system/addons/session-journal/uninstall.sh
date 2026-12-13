@@ -12,8 +12,11 @@
 # Idempotent: running it twice, or with no hooks installed, is a no-op (exit 0).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BRAIN_ROOT="$(cd "$HERE/../../.." && pwd)"
-SETTINGS="$HOME/.claude/settings.json"
+BRAIN_ROOT="${AGENTBRAIN_DIR:-$(cd "$HERE/../../.." && pwd)}"
+
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$BRAIN_ROOT/scripts/lib/agent-dirs.sh"
+SETTINGS="$(claude_settings_file)"
 LOCAL_CONFIG="$BRAIN_ROOT/vault/sessions/journal-config.json"
 LOG_FILE="$BRAIN_ROOT/vault/sessions/.journal-hook.log"
 

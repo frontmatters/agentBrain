@@ -67,6 +67,31 @@ mkdir -p "$TMP/state/off-addon"; : > "$TMP/state/off-addon/enabled"
 out="$(env -i PATH="$PATH" HOME="$TMP/home" AGENTBRAIN_HOME="$B" AGENTBRAIN_VAULT="$V" ADDONS_STATE="$TMP/state" bash "$BIN" list 2>&1)"
 printf '%s\n' "$out" | grep -qE '^  /off-addon +addon +enabled' && ok "ADDONS_STATE is honoured" || bad "ADDONS_STATE ignored"
 
+# experimental: the start of the lifecycle, shown like deprecated. Uses are
+# counted from a block list or a flow list; an add-on may carry the block in
+# its manifest when it has no block in its SKILL.md.
+skill "$V/skills/trial" trial "description: Trying it." "experimental:" "  since: 2026-01-02" \
+	"  uses:" "    - first-study-2026-01-02" "  promote_when: second use on a different subject"
+skill "$B/system/skills/proven" proven "description: Used twice." "experimental:" "  since: 2026-01-02" \
+	"  uses: [first-study, second-study]" "  promote_when: never mind"
+mkdir -p "$V/addons/exp-addon"
+printf -- '---\nid: exp-addon\nname: exp-addon\nversion: 0.1.0\nkind: framework\nexperimental:\n  since: 2026-01-02\n  uses: []\n---\n' > "$V/addons/exp-addon/manifest.md"
+skill "$V/addons/exp-addon" exp-addon "description: Experimental add-on."
+# A skill that only DOCUMENTS the block in its body is not experimental.
+skill "$B/system/skills/doc" doc "description: Documents it."
+printf '```yaml\nexperimental:\n  since: 2026-01-02\n  uses: []\n```\n' >> "$B/system/skills/doc/SKILL.md"
+out="$(run list)"
+printf '%s\n' "$out" | grep -E '^  /doc ' | grep -q experimental \
+	&& bad "a block in the body counts as experimental" || ok "a block in the body is not frontmatter"
+printf '%s\n' "$out" | grep -qE '^  /trial +local .*Trying it\.  \[experimental, 1 use\]$' \
+	&& ok "list marks an experimental skill with its use count" || bad "trial row: $(printf '%s\n' "$out" | grep trial)"
+printf '%s\n' "$out" | grep -qE '^  /proven .*\[experimental, 2 uses\]$' \
+	&& ok "list counts a flow-list of uses" || bad "proven row: $(printf '%s\n' "$out" | grep proven)"
+printf '%s\n' "$out" | grep -qE '^  /exp-addon .*\[experimental, 0 uses\]$' \
+	&& ok "list reads an add-on's experimental block from its manifest" || bad "exp-addon row: $(printf '%s\n' "$out" | grep exp-addon)"
+printf '%s\n' "$out" | grep -E '^  /alpha ' | grep -q experimental \
+	&& bad "a plain skill is marked experimental" || ok "a plain skill is not marked experimental"
+
 # --json: the same records, stable keys, one parse.
 skill "$B/system/skills/old" old "description: Old one." "deprecated:" "  reason: renamed" "  replaced_by: alpha"
 json="$(run list --json)"; rc=$?
@@ -74,18 +99,25 @@ json="$(run list --json)"; rc=$?
 check="$(printf '%s' "$json" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-keys = {"name", "source", "state", "kind", "description", "deprecated", "replaced_by"}
+keys = {"name", "source", "state", "kind", "description", "deprecated", "replaced_by",
+        "experimental", "experimental_uses"}
 by = {s["name"]: s for s in d["skills"]}
 errs = []
 if d.get("schema") != 1: errs.append("schema")
 if any(set(s) != keys for s in d["skills"]): errs.append("keys")
-if sorted(by) != ["alpha", "beta", "mine", "off-addon", "old", "on-addon"]: errs.append("names %s" % sorted(by))
+if sorted(by) != ["alpha", "beta", "doc", "exp-addon", "mine", "off-addon", "old", "on-addon", "proven", "trial"]: errs.append("names %s" % sorted(by))
 if by.get("on-addon", {}).get("state") != "enabled" or by["on-addon"].get("kind") != "adapter": errs.append("on-addon")
 if by.get("off-addon", {}).get("state") != "available": errs.append("off-addon")
 if by.get("alpha", {}).get("kind") is not None or by["alpha"].get("state") != "installed": errs.append("alpha")
 if by.get("beta", {}).get("description") != "Beta folds over two lines.": errs.append("beta desc")
 if by.get("mine", {}).get("source") != "local": errs.append("mine")
 if by.get("old", {}).get("deprecated") is not True or by["old"].get("replaced_by") != "alpha": errs.append("old")
+if by.get("trial", {}).get("experimental") is not True or by["trial"].get("experimental_uses") != 1: errs.append("trial")
+if by.get("proven", {}).get("experimental_uses") != 2: errs.append("proven")
+if by.get("exp-addon", {}).get("experimental") is not True or by["exp-addon"].get("experimental_uses") != 0: errs.append("exp-addon")
+if by.get("alpha", {}).get("experimental") is not False or by["alpha"].get("experimental_uses") != 0: errs.append("alpha experimental")
+if by.get("doc", {}).get("experimental") is not False: errs.append("doc")
+if any(type(s["experimental_uses"]) is not int for s in d["skills"]): errs.append("experimental_uses type")
 print(" ".join(errs) or "ok")
 ' 2>&1)"
 [ "$check" = ok ] && ok "json fields and values" || bad "json: $check"

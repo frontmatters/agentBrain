@@ -40,8 +40,8 @@ state="$(agentbrain_pointer_sync "$POINTER_FILE" "${BRAIN_ALIAS:-$AGENT_HOME/age
 # URLs and anything that still exists are the user's and stay. Errors stay
 # visible: a malformed user config is never silently skipped or overwritten.
 # OpenCode asks before any tool touches a path outside the project and refuses
-# in a non-interactive run, so without this the agent saw the pointer but could
-# not read one file it names (validated 2026-10-01). Grant the brain alias and
+# in a non-interactive run, so without this the agent sees the pointer but cannot
+# read one file it names. Grant the brain alias and
 # the vault's real directory (the vault is usually a symlink and OpenCode may
 # check the resolved path). Absolute paths, so uninstall.sh can remove exactly
 # these; a user's own setting for the same path is never overwritten.

@@ -216,6 +216,26 @@ def backlog():
         except ValueError:
             rank = float("inf")
         items.append(((prios.index(pr) if pr in prios else len(prios)), rank, f.name, title, pr or "none", f))
+    # The per-project register: one backlog.md whose open items are unchecked
+    # boxes. They have no priority of their own, so they follow the notes, in
+    # file order; an item under the waiting heading says so.
+    tmpl = cfg.get("projectBacklog")
+    if tmpl and want_project:
+        pb = (d / tmpl.replace("{project}", want_project)).resolve()
+        if pb.is_file():
+            section, n = "", 0
+            for line in pb.read_text(errors="replace").splitlines():
+                h = re.match(r"^#{2,6}\s+(.*?)\s*$", line)
+                if h:
+                    section = h.group(1); continue
+                m = re.match(r"^\s*[-*]\s+\[ \]\s+(.*\S)", line)
+                if not m:
+                    continue
+                n += 1
+                title = re.sub(r"\s*\(bron:[^)]*\)", "", m.group(1)).replace("**", "")
+                waiting = str(cfg.get("projectBacklogWaiting") or "").lower()
+                pr = "waiting" if waiting and section.lower() == waiting else "none"
+                items.append((len(prios), float(n), f"{pb.name}#{n}", title, pr, pb))
     items.sort(key=lambda x: (x[0], x[1], x[2]))
     return items[: int(cfg["next"])], f"{len(items)} open"
 

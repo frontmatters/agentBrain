@@ -23,6 +23,9 @@ source "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../lib/_toolpaths.sh"
 . "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../installer/prompt-helper.sh"
 AB_ROOT="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.." && pwd)"
 
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$AB_ROOT/scripts/lib/agent-dirs.sh"
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -74,7 +77,7 @@ fi
 log_success "npm $(npm -v) found"
 
 # Check Pi agent directory
-PI_AGENT_DIR="${HOME}/.pi/agent"
+PI_AGENT_DIR="$(pi_agent_dir)"
 if [ ! -d "$PI_AGENT_DIR" ]; then
 	log_error "Pi agent directory not found at $PI_AGENT_DIR"
 	log_info "Install Pi first: https://github.com/earendil-works/pi"

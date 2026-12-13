@@ -14,7 +14,7 @@
  */
 import { runActiveAgent, hasActiveAgent } from "./host-agent";
 import { resolve } from "path";
-import { resolveLlmConfig, probeOllama as probeOllamaLib, isCloud, type LlmConfig } from "./llm-config";
+import { resolveLlmConfig, resolveApiKey, probeOllama as probeOllamaLib, isCloud, type LlmConfig } from "./llm-config";
 
 export interface SummarizerConfig {
   /** Friendly label, e.g. "glm" / "openai" / "ollama". */
@@ -25,12 +25,16 @@ export interface SummarizerConfig {
   model: string;
   /** API key from an env var (tried first). */
   api_key_env?: string;
-  /** Or from the keychain (service name). Searches the default keychain list,
-   *  or only $AGENTBRAIN_KEYCHAIN (a keychain path) when that is set. */
+  /** Or from the OS secret store (service name): the macOS keychain (only
+   *  $AGENTBRAIN_KEYCHAIN when set), secret-tool elsewhere. See llm-config. */
   api_key_keychain?: string;
   max_tokens?: number;
   /** Optional override for the fetch timeout (default 120000ms). */
   fetch_timeout_ms?: number;
+  /** Extra request-body fields the provider understands, e.g. {"thinking": {"type": "disabled"}}
+   *  to stop a reasoning model spending the token budget on thinking. Cannot override
+   *  model, messages or max_tokens. */
+  extra_body?: Record<string, unknown>;
 }
 
 export interface ModelCallOpts {
@@ -44,6 +48,9 @@ export interface ModelCallOpts {
   probeOllama?: () => Promise<LlmConfig | null>;
   /** Which addon's per-addon config applies (vault/addons/<slug>/config.json). */
   slug?: string;
+  /** Decline a cloud endpoint instead of only logging the data exit. For callers no person
+   *  is watching (a hook), where that log line is never read. */
+  refuseCloud?: boolean;
 }
 
 function defaultResolveLlmConfig(slug: string) {
@@ -59,21 +66,6 @@ function probeOllamaDefault() {
 }
 
 const FALLBACK_LABEL = "the active host agent's model";
-
-async function resolveKey(cfg: SummarizerConfig): Promise<string | undefined> {
-  if (cfg.api_key_env && process.env[cfg.api_key_env]) return process.env[cfg.api_key_env];
-  if (cfg.api_key_keychain) {
-    const { $ } = await import("bun");
-    try {
-      const keychain = process.env.AGENTBRAIN_KEYCHAIN ? [process.env.AGENTBRAIN_KEYCHAIN] : [];
-      const r = await $`security find-generic-password -s ${cfg.api_key_keychain} -w ${keychain}`.quiet();
-      return r.stdout.toString().trim();
-    } catch {
-      return undefined;
-    }
-  }
-  return undefined;
-}
 
 /** Hard upper bound for one summarization fetch. Long enough for a 10k-token
  *  completion on a slow model, short enough that a dead/hung endpoint can't
@@ -99,6 +91,7 @@ async function doOneConfiguredCall(
         ...(key ? { Authorization: `Bearer ${key}` } : {}),
       },
       body: JSON.stringify({
+        ...(cfg.extra_body ?? {}),
         model: cfg.model,
         messages: [{ role: "user", content: prompt }],
         max_tokens: cfg.max_tokens ?? 2000,
@@ -122,7 +115,7 @@ async function doOneConfiguredCall(
  *  transcript to TODO-placeholder. After SUMMARIZE_ATTEMPTS the last error
  *  propagates and the caller keeps the placeholder. */
 export async function callConfigured(cfg: SummarizerConfig, prompt: string): Promise<string | null> {
-  const key = await resolveKey(cfg);
+  const key = await resolveApiKey(cfg);
   let lastError: unknown;
   for (let attempt = 1; attempt <= SUMMARIZE_ATTEMPTS; attempt++) {
     try {
@@ -171,12 +164,14 @@ function confirmFallback(opts?: ModelCallOpts): boolean {
 /** Fallback: summarize with whatever host agent is installed, headless. Delegates
  *  to the shared agent-agnostic runner (system/lib/host-agent.ts): no provider is
  *  hard-coded and the agent the user is already in is preferred, so a machine with
- *  only Claude Code / Copilot / Gemini / Ollama still gets summaries out of the box. */
+ *  only Claude Code / Pi / Ollama still gets summaries out of the box. Copilot,
+ *  Gemini and Codex cannot run tool-less, so host-agent.ts skips them: a machine
+ *  with only those gets no fallback summary. */
 async function callActiveAgent(prompt: string): Promise<string | null> {
   const result = await runActiveAgent(prompt);
   if (!result) {
     if (!hasActiveAgent()) {
-      console.log("[summarizer] no host agent found — configure settings.summarizer or install a coding agent (Claude Code, Pi, Copilot, Gemini, Ollama, …).");
+      console.log("[summarizer] no host agent found — configure settings.summarizer or install a tool-less host agent (Claude Code, Pi or Ollama).");
     }
     return null;
   }
@@ -210,6 +205,10 @@ export async function callModel(
     }
   }
   if (cfg?.endpoint && cfg?.model) {
+    if (isCloud(cfg) && opts?.refuseCloud) {
+      console.log(`[summarizer] declined: ${cfg.endpoint} is a cloud endpoint and this caller refuses one (source: ${sourceLabel})`);
+      return null;
+    }
     if (isCloud(cfg)) {
       console.log(`[summarizer] data-exit: transcript goes to ${cfg.endpoint} (model: ${cfg.model}, source: ${sourceLabel})`);
     } else {

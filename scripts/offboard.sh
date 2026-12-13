@@ -60,7 +60,7 @@ fi
 # ── 1. Doctor check ─────────────────────────
 
 echo "Running doctor..."
-(cd "$VAULT" && bash scripts/checks/doctor.sh --summary) || true
+(cd "$VAULT" && bash scripts/checks/doctor.sh --user --summary) || true
 echo ""
 
 # ── 2. Create export structure ──────────────
@@ -260,7 +260,7 @@ This package contains exported agentBrain data for transfer to another machine.
 
 3. Run doctor to validate:
    ```bash
-   bash scripts/checks/doctor.sh --summary
+   bash scripts/checks/doctor.sh --user --summary
    ```
 
 ## Contents

@@ -9,7 +9,7 @@ description: >-
 Turns a markdown note (frontmatter + shortcodes + wikilinks) into a readable,
 self-contained HTML page. Three layers: **content** (the markdown source, the
 source of truth), **theme** (a CSS skin, free to choose), **page** (generated HTML, sugar
-that is always regenerable). Quality norms (OKLCH, readable body, no uxray bans)
+that is always regenerable). Quality norms (OKLCH, readable body, no banned patterns)
 are enforced for every theme by `scripts/checks/check-explainers.sh`.
 
 This is an **addon** with a CLI; this skill is the discoverable command surface.
@@ -47,6 +47,16 @@ and a `theme`; an optional `lang:` (or `language:`/`locale:`) sets the page lang
 default `en`. Visual structure uses semantic shortcodes (not MDX): `:::layers`,
 `:::cards`, `:::flow`, `:::callout`. Unknown shortcodes degrade to a blockquote, so
 the source never breaks. Every explainer must be linked in the MOC.
+
+**Language variants.** Put a translation next to the note as `<name>.<lang>.md`
+(`index.nl.md` next to `index.md`), with its own frontmatter and `lang: nl`.
+`render index.md` then writes one page with one `<article lang>` per language and a
+CSS-only language switch next to the light/dark toggle; the rendered note's language
+shows first. A sibling only counts when its `lang:` equals the tag in its file name.
+Heading ids and `#anchor` links of the second language get a prefix (`#nl-glossary`),
+so write in-page links per variant with that variant's own slugs. The explainer
+index lists the base note once. Deep-dive loop labels render the same in Dutch:
+`**Wat.**`, `**Waarom.**`, `**Waar.**`, `**Hoe.**`, `**Wanneer.**`.
 
 READ `system/explainers/copy-norms.md` BEFORE writing any visible copy and apply it
 while drafting, not as a fix-up. It is the single source of truth (STE-derived,

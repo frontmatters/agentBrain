@@ -68,7 +68,9 @@ NS = uuid.UUID(json.loads((ROOT / "brain.json").read_text())["namespace"])
 # check-frontmatter skips node_modules/ — otherwise a single `.venv` under an addon
 # floods the scan with hundreds of no-frontmatter false positives.
 _PRUNE_DIRS = {".git", ".venv", "venv", "env", "site-packages", "node_modules", "__pycache__",
-               ".build"}   # SwiftPM: dependency checkouts, same shape as node_modules
+               ".build",    # SwiftPM: dependency checkouts, same shape as node_modules
+               "vendor",    # an add-on's vendored upstream source
+               "R&D"}       # rnd-init artefacts (captures, logs, experiments), not notes
 
 def walk_md(root, skip_top=()):
     """Yield all .md files under root, following symlinks (vault/ is itself a
@@ -207,7 +209,7 @@ def strip_code(s: str) -> str:
 # Same exemption as scripts/checks/check-frontmatter.sh — don't force note-schema on them.
 # The exempt list spells paths local/..., the id identity (see expected_id).
 # quarantine/** is content under sanitization-watch — out of scope here
-# (see vault/quarantine/README.md and check-vault-private.sh).
+# (see check-vault-private.sh).
 # sessions/session-journal.md and sessions/archive/** are machine-generated
 # by the session-continuity Pi extension; their `id:` field uses the extension's own
 # id-strategy, not uuid5-gen(path). Exempt from id-validation (they're ephemeral
@@ -217,9 +219,9 @@ EXEMPT_FILE = pathlib.Path("scripts/lib/exempt-schema-paths.txt")
 def load_exempt_patterns() -> list:
     """Note-schema exemptions, shared with system/skills/wash-vault.
 
-    Single source of truth: the detector and the fixer used to keep separate
-    hand-copied lists that drifted in both directions. Reading one file makes
-    that class of bug structural rather than a thing to remember.
+    Single source of truth: two hand-copied lists in the detector and the
+    fixer drift apart. Reading one file makes that class of bug structural
+    rather than a thing to remember.
     """
     if not EXEMPT_FILE.is_file():
         print(f"check-vault-content: missing {EXEMPT_FILE}", file=sys.stderr)
@@ -232,6 +234,13 @@ def load_exempt_patterns() -> list:
     if not pats:
         print(f"check-vault-content: {EXEMPT_FILE} has no patterns", file=sys.stderr)
         raise SystemExit(1)
+    # The vault's own additions (folders of private add-ons), same format.
+    extra = VAULT_DIR / "config" / "exempt-schema-paths.txt"
+    if extra.is_file():
+        for line in extra.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                pats.append(line)
     return pats
 
 EXEMPT_PATTERNS = load_exempt_patterns()
@@ -342,7 +351,7 @@ if JSON:
     print(json.dumps(out, indent=2))
     sys.exit(0)
 
-# Human report (unchanged from pre-JSON-mode behaviour)
+# Human report
 hard = [f for f in findings if f["severity"] == "error"]
 warn = [f for f in findings if f["severity"] == "warning"]
 

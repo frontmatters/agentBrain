@@ -1,4 +1,4 @@
-<!doctype html><html lang="LANG"><head><meta charset="utf-8">
+<!doctype html><html lang="LANG" data-page-id="dp-YYYY-MM-DD-SLUG"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PAGE_TITLE</title>
 
@@ -15,7 +15,9 @@
      display face: the slop test fails on them. -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Spline+Sans+Mono:wght@400&display=swap">
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=sentient@400,500&display=swap">
-<script>try{var t=localStorage.getItem("STORE_KEY-thema");
+<!-- Early theme stamp, before the first paint. Same key as register.js: the page id when the page
+     has one, else STORE_KEY. A different key here would flash the system theme on every load. -->
+<script>try{var i=document.documentElement.getAttribute("data-page-id"),t=localStorage.getItem((i?"dp:"+i:"STORE_KEY")+"-thema");
 if(t&&t!=="auto")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 <style>
 :root { color-scheme:light dark;
@@ -68,6 +70,8 @@ figure { margin:0; border-top:1px solid var(--lijn); background:var(--vlak); pad
 figure img { display:block; width:100%; height:auto; border:1px solid var(--lijn); }
 figcaption { font-size:12px; color:var(--zacht); margin-top:8px; }
 
+.voorspelling { margin:0; padding:9px 18px; border-top:1px solid var(--lijn); font-size:12px; line-height:18px; color:var(--zacht); }
+.voorspelling.mis { color:var(--fg); background:var(--vlak); }
 .opties { border-top:1px solid var(--lijn); }
 label.optie { display:grid; grid-template-columns:auto 1fr; gap:11px; align-items:start;
   padding:12px 18px; border-bottom:1px solid var(--lijn); cursor:pointer; }
@@ -87,6 +91,10 @@ label.optie:has(input:checked) { background:var(--gekozen); }
 .notitie textarea { width:100%; min-height:34px; resize:none; overflow:hidden; font:inherit; font-size:13px;
   line-height:20px; color:var(--fg); background:var(--bg); border:1px solid var(--lijn); padding:7px 9px; }
 .notitie textarea::placeholder { color:var(--zacht); opacity:.7; }
+.page-note { margin:28px 0 12px; padding:14px 16px; border:1px solid var(--lijn); border-radius:10px; }
+.page-note h2 { margin:0 0 4px; font-size:17px; } .page-note p { margin:0 0 10px; color:var(--zacht); font-size:13px; }
+.page-note textarea { box-sizing:border-box; width:100%; min-height:96px; resize:vertical; font:inherit; font-size:13px; padding:8px 10px; color:inherit; background:transparent; border:1px solid var(--lijn); border-radius:6px; }
+.page-note textarea:focus { outline:2px solid var(--acc); outline-offset:-1px; border-color:var(--acc); }
 .notitie textarea:focus { outline:2px solid var(--acc); outline-offset:-1px; border-color:var(--acc); }
 article.heeft-notitie .notitie textarea { border-color:var(--acc); background:var(--gekozen); }
 article.heeft-notitie .notitie label { color:var(--acc); }
@@ -106,6 +114,54 @@ article.heeft-notitie .notitie label { color:var(--acc); }
 button { font:inherit; font-size:13px; padding:7px 14px; border:1px solid var(--lijn); background:var(--bg); color:var(--fg); cursor:pointer; }
 button:hover { border-color:var(--acc); color:var(--acc); }
 #teller { color:var(--zacht); font-size:13px; margin-left:auto; }
+/* Filter: all, open, answered (register.js builds the buttons). */
+.filter { display:inline-flex; border:1px solid var(--lijn); }
+.filter button { border:0; border-right:1px solid var(--lijn); padding:6px 11px; }
+.filter button:last-child { border-right:0; }
+.filter button[aria-pressed="true"] { color:var(--acc); background:var(--gekozen); }
+.filter .n { color:var(--zacht); font-size:12px; margin-left:3px; }
+/* Examples: thumbnails register.js makes from picture links inside an option. */
+.o-beeld { display:flex; flex-wrap:wrap; gap:8px; margin-top:9px; }
+.o-beeld a { display:block; line-height:0; border:1px solid var(--lijn); background:var(--vlak); }
+.o-beeld a:hover { border-color:var(--acc); }
+.o-beeld img { height:150px; width:auto; max-width:100%; object-fit:contain; display:block; }
+@media (max-width:620px) { .o-beeld img { height:110px; } }
+/* Rounds: a follow-up sits under the question it came from, with its round and the note it
+   answers; a decided question can fold to one line (register.js). */
+.rondestand { font-size:13px; color:var(--zacht); margin:-14px 0 24px; font-variant-numeric:tabular-nums; }
+article[data-parent] { margin-left:28px; border-left:2px solid var(--acc); }
+@media (max-width:560px) { article[data-parent] { margin-left:10px; } }
+.ronde-kop { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; margin:0 0 8px; font-size:12px; color:var(--zacht); }
+.ronde-id { font-family:var(--mono); color:var(--acc); font-weight:600; }
+.ronde-tag { font-size:11px; letter-spacing:.07em; text-transform:uppercase; color:var(--acc); border:1px solid var(--acc); padding:0 6px; }
+.ronde-schreef { flex-basis:100%; margin:4px 0 2px; }
+.ronde-noot, .notitie-quote { margin:0; padding:2px 0 2px 10px; border-left:2px solid var(--acc); color:var(--fg); font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; max-width:74ch; }
+.ronde-noot[data-label]:not([data-label=""])::before { content:attr(data-label); display:block; font-size:12px; color:var(--zacht); }
+.ronde-betekenis { margin:6px 0 0; font-size:13px; color:var(--fg); max-width:74ch; } .ronde-betekenis b { font-weight:600; }
+/* The note as entry point of the next round: the parent keeps one line and a read-only textarea. */
+.notitie-regel { display:flex; gap:12px; align-items:flex-start; justify-content:space-between; font-size:13px; color:var(--zacht); }
+.notitie-regel a { color:var(--acc); font-family:var(--mono); }
+.notitie-regel button { padding:4px 10px; flex:none; }
+.notitie-tekst { min-width:0; overflow-wrap:anywhere; }
+.notitie-label { display:block; font-size:12px; margin-bottom:4px; }
+.agent-antwoord { margin:6px 0 0; color:var(--fg); max-width:74ch; }
+.notitie:not(.notitie-dicht) > .notitie-regel { margin-bottom:8px; }
+.notitie-dicht > label, .notitie-dicht > textarea { display:none; }
+/* display:flex above would beat the hidden attribute. */
+.notitie-regel[hidden], .besloten-regel[hidden], .ronde-schreef[hidden] { display:none; }
+.besloten-regel { display:flex; gap:12px; align-items:center; justify-content:space-between; padding:10px 18px; font-size:13px; }
+.besloten-regel span { min-width:0; overflow-wrap:anywhere; }
+.besloten-regel button { padding:4px 10px; flex:none; }
+article:not(.ingeklapt) > .besloten-regel { border-bottom:1px solid var(--lijn); color:var(--zacht); }
+article.ingeklapt > :not(.besloten-regel) { display:none; }
+.klaar-hint { flex-basis:100%; order:99; font-size:12px; color:var(--zacht); }
+/* Live status: grey dot when the answers stay in this browser, green when
+   serve.mjs takes them, amber when a save did not arrive. */
+.live { color:var(--zacht); font-size:13px; }
+.live::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--zacht); margin-right:7px; vertical-align:1px; }
+.live[data-stand="live"]::before, .live[data-stand="ontvangen"]::before { background:var(--waar); }
+.live[data-stand="ontvangen"] { color:var(--waar); }
+.live[data-stand="fout"]::before { background:var(--quote); }
 
 table.uit { border-collapse:collapse; width:100%; font-size:13px; margin-top:18px; }
 table.uit td { border-bottom:1px solid var(--lijn); padding:6px 9px; vertical-align:top; }
@@ -113,7 +169,7 @@ table.uit td:first-child { width:48px; color:var(--acc); font-weight:600; }
 table.uit td:nth-child(2) { width:38%; }
 table.uit .leeg { color:var(--zacht); font-style:italic; }
 table.uit .noot { display:block; color:var(--zacht); font-size:12px; line-height:18px; margin-top:3px;
-  padding-left:9px; border-left:2px solid var(--lijn); white-space:pre-wrap; }
+  padding-left:9px; border-left:2px solid var(--lijn); white-space:pre-wrap; overflow-wrap:anywhere; }
 @media (max-width:620px) { table.uit td:nth-child(2) { width:auto; } }
 
 /* Wireframe idiom, for a decision with no capture: draw the screen in the page.
@@ -145,6 +201,8 @@ table.uit .noot { display:block; color:var(--zacht); font-size:12px; line-height
 
 <h1>PAGE_TITLE</h1>
 <p class="lede">LEDE</p>
+<!-- Live status of the rounds, filled by register.js: "N besloten · N open · N nieuw in deze ronde". -->
+<p class="rondestand" id="rondestand" aria-live="polite"></p>
 
 <!-- Optional. Delete when no earlier page carried a premise you have disproved. -->
 <div class="let"><b>CORRECTION_LABEL</b><p>CORRECTION_BODY</p></div>
@@ -172,11 +230,28 @@ table.uit .noot { display:block; color:var(--zacht); font-size:12px; line-height
     <textarea id="n-ID" data-notitie rows="1" placeholder="NOTE_PLACEHOLDER"></textarea></div>
 </article>
 
+<!-- A follow-up round (see SKILL.md "Rounds"): a counter-question from the owner's note on ID
+     becomes ID + a letter, placed right under ID, never a rewrite of ID and never a new page.
+     data-round: the round it was asked in. data-parent: the id it follows from. data-quote: the
+     owner's note it answers, frozen as it was (without it the page quotes the parent's current
+     note); the note is quoted once, above the first follow-up. data-meaning (optional, first
+     follow-up): one line on what the note means. The parent then shows "Jouw notitie (ronde 1)
+     -> verder in IDa" instead of its note field (textarea kept, read-only, still exported).
+     A note answered without a follow-up: data-answer="THE_ANSWER" on the question itself.
+     On the parent, once decided, data-decided="N" folds it to one line
+     "Besloten in ronde N: <choice>" with a "wijzig" toggle.
+<article data-id="IDa" data-titel="FOLLOW_UP_TITLE" data-round="2" data-parent="ID" data-quote="THE_OWNER_NOTE" data-meaning="WHAT_THE_NOTE_MEANS">
+  <div class="hoofd"><div class="eyebrow"><b>IDa</b> &middot; WHERE</div><h3>FOLLOW_UP_TITLE</h3><p class="prob">...</p></div>
+  <div class="opties">...</div>
+  <div class="notitie">...<textarea id="n-IDa" data-notitie rows="1"></textarea></div>
+</article> -->
+
 <div class="groep"><h2>ANSWERS_TITLE</h2></div>
 <table class="uit"><tbody id="uitslag"></tbody></table>
 <div class="balkhoes"><div id="balk"></div><div class="knoppen">
 <button id="kopieer" type="button">COPY_LABEL</button>
 <button id="wis" type="button">RESET_LABEL</button>
+<span class="live" id="live" data-stand="lokaal"></span>
 <span id="teller"></span></div></div>
 
 </main><script src="register.js"></script></body></html>

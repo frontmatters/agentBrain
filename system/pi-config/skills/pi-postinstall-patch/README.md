@@ -34,25 +34,9 @@ From Pi, load the skill with:
 
 Then follow the instructions in `SKILL.md`.
 
-## Automatic post-update opt-in
+## After an update
 
-Create a local config file:
-
-```bash
-cat > ~/.pi/agent/pi-postinstall-patch.json <<'JSON'
-{
-  "postInstall": true
-}
-JSON
-```
-
-The Pi wrapper runs the patch script after `pi update pi` when this flag is true.
-
-You can also enable one command only:
-
-```bash
-PI_POSTINSTALL_PATCH=1 pi update pi
-```
+Use `brain tool-update pi` for a side-by-side upgrade. The Pi wrapper no longer upgrades or patches automatically. Run the patch script manually after `brain tool-update pi finish` if needed.
 
 ## Versioning
 

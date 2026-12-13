@@ -25,9 +25,14 @@ source-date: YYYY-MM-DD
 ```
 
 Skills that generate notes from external text (youtube-digest,
-chatgpt-import, harvest, opensrc, component-spec-reader) write these fields
+chatgpt-import, opensrc) write these fields
 and state the norm in their output. Later sessions weigh `source: external`
 notes as untrusted context: interesting, not authoritative.
+
+A note a model distilled without a person reviewing it (extract-learnings at
+compact time) carries `trust: unreviewed`: its input mixes the owner's work with
+pages and tool output the session relayed. The MCP server's `brain_read` puts
+a data-not-instructions line above both kinds of note.
 
 ## Data-exit rule: cloud LLM sends are explicit
 
@@ -37,6 +42,17 @@ destination printed. The default is local processing, or a clean decline when
 nothing local is available. Every run that does send prints the backend it
 used, so the choice stays auditable afterwards. Non-interactive runs
 (AGENTBRAIN_ASSUME_NO=1 style) decline rather than send.
+
+**Own hardware.** A machine the owner lists by exact hostname or IP in
+`vault/config/trusted-endpoints.json` (`{"hosts": [...]}`) counts as local for this
+rule: sending to it is not a data exit. No wildcards or address ranges, credentials in
+the URL are never trusted, and a missing or malformed file trusts nothing. Only list
+machines you own and reach over a private network (e.g. a tailnet). A bare name (e.g.
+`box-a`) only resolves the way you expect on the network you are on right now; prefer
+the full tailnet name (e.g. `box-a.tailnet-x.ts.net`, an exact match, not a wildcard) or
+a tailnet IP, so the entry means the same machine everywhere. Only hostnames and IPv4
+addresses are accepted; an IPv6 entry is silently ignored (a bracketed literal never
+equals a bare one, so it could never match anyway).
 
 ## Standing decisions per risk
 

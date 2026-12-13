@@ -97,7 +97,7 @@ from datetime import date
 from pathlib import Path
 
 BRAIN = Path(os.environ["BRAIN_DIR"])
-# LOCAL is typically a symlink (~/Developer/agentBrain*/local → ~/.agentBrain/vault).
+# LOCAL is typically a symlink (<checkout>/vault → ~/.agentBrain/vault).
 # Resolve so that os.walk's followlinks=True yields paths under the same root
 # we'll use for relative_to() — otherwise every file raises ValueError and the
 # whole walk silently no-ops.
@@ -115,9 +115,8 @@ NS = uuid.UUID(_json.loads((BRAIN / "brain.json").read_text())["namespace"])
 
 # SCHEMA_EXEMPT — files whose id/frontmatter use a different (or no) strategy.
 # Loaded from scripts/lib/exempt-schema-paths.txt, the same file the detector
-# (scripts/checks/check-vault-content.sh) reads. This used to be a hand-copied
-# list that "conceptually mirrored" the detector; the two drifted in both
-# directions, and the fixer would have rewritten benchmark fixtures the
+# (scripts/checks/check-vault-content.sh) reads. A hand-copied list would drift
+# from the detector, and the fixer would rewrite benchmark fixtures the
 # detector deliberately exempts. Patterns there are `local/`-prefixed, so
 # local-relative paths get the prefix before matching.
 EXEMPT_FILE = Path(os.environ["BRAIN_DIR"]) / "scripts/lib/exempt-schema-paths.txt"
@@ -131,6 +130,11 @@ def load_schema_exempt():
     if not pats:
         print(f"wash-vault: {EXEMPT_FILE} has no patterns", file=sys.stderr)
         sys.exit(1)
+    # The vault's own additions (folders of private add-ons), same format.
+    extra = LOCAL / "config" / "exempt-schema-paths.txt"
+    if extra.is_file():
+        pats += [ln.strip() for ln in extra.read_text(encoding="utf-8").splitlines()
+                 if ln.strip() and not ln.strip().startswith("#")]
     return pats
 
 SCHEMA_EXEMPT = load_schema_exempt()
@@ -183,15 +187,15 @@ def detect_type(rel_path):
     return None
 
 def expected_uuid5(rel_no_ext):
-    # rel_no_ext is local-relative (e.g. "learnings/Foo"); namespace-string is
-    # "agentBrain/local/<rel_no_ext>" — matches check-vault-content.sh and the
-    # convention that uuid5-gen.sh expects callers to pass the full
-    # vault-relative path including the "local/" segment.
+    # rel_no_ext is vault-relative (e.g. "learnings/Foo"); namespace-string is
+    # "agentBrain/local/<rel_no_ext>". uuid5-gen.sh takes "vault/<rel>" and folds
+    # it to the vault's old name, local/, which every note id is derived from;
+    # check-vault-content.sh derives ids the same way.
     return str(uuid.uuid5(NS, f"agentBrain/local/{rel_no_ext}"))
 
 # Self-test: our inline formula must match canonical uuid5-gen.sh.
-# We pass "local/<probe>" to uuid5-gen.sh because that's what the rest of
-# the toolchain (check-vault-content.sh, new-note.sh) passes.
+# We pass "vault/<probe>", the spelling new-note.sh and the docs use; uuid5-gen.sh
+# folds it to local/, so it must equal the inline formula above.
 probe_rel = "__wash_vault_probe__"
 canonical = subprocess.run(
     ["bash", UUID5_GEN, f"vault/{probe_rel}"], capture_output=True, text=True
@@ -232,8 +236,8 @@ def walk(roots):
         root = Path(root).resolve()
         if not root.exists():
             continue
-        # A scope may name a single file. os.walk() yields nothing for one, so
-        # without this the run examined zero files and still reported success.
+        # A scope may name a single file, which os.walk() would not yield: examine
+        # it directly so the run never reports success over zero files.
         if root.is_file():
             if root.suffix == ".md":
                 yield root
@@ -257,11 +261,10 @@ def walk(roots):
 def normalize_scope(arg: str) -> Path:
     """Resolve a --scope argument against vault/, as documented.
 
-    Scopes used to be handed to Path().resolve() unchanged, which resolves a
-    relative path against the caller's working directory. Running from inside
-    the vault happened to work; running from anywhere else silently matched
-    nothing. A leading `vault/` is accepted too, since that is the form the
-    shared exempt-path list uses.
+    Path().resolve() alone would resolve a relative path against the caller's
+    working directory, so a run from outside the vault would silently match
+    nothing. A leading `vault/` is accepted too, the mount's own name, besides the
+    `local/` form the shared exempt-path list uses.
     """
     p = Path(arg)
     if p.is_absolute():

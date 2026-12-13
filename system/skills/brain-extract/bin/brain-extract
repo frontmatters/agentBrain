@@ -8,10 +8,14 @@ set -euo pipefail
 # Hard dependency: yq (mikefarah, Go) parses every manifest and passport here.
 # Without this check a missing yq surfaces as a misleading downstream error
 # ("no space-id", empty includes) because the call sites default to "".
+# --help needs no yq: on a fresh Linux install yq is an optional tool, and a user
+# without it must still be able to read the help.
+case " $* " in *" -h "*|*" --help "*) ;; *)
 command -v yq >/dev/null 2>&1 || {
     echo "brain-extract: 'yq' (https://github.com/mikefarah/yq) is required but not installed" >&2
     exit 1
-}
+} ;;
+esac
 
 resolve_brain_dir() {
     if [ -n "${BRAIN_DIR:-}" ] && [ -d "$BRAIN_DIR" ]; then

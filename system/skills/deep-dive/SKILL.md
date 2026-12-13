@@ -11,6 +11,8 @@ description: >
   "explain X properly / in depth", a handbook, masterclass, runbook, or
   training guide — or is dissatisfied that an explainer is "too summary".
   Trigger even if they say "deep-dive", "unpack this", or "prove each claim".
+related:
+  - page-charts
 ---
 
 # deep-dive — claims interrogated until nothing is vague
@@ -23,8 +25,8 @@ act on it without guessing. This skill encodes that discipline, then reuses
 ## The core move: the 5-question loop per claim
 
 A "claim" is any sentence that tells the reader something is true or should be
-done ("add colour roles", "impersonation is the enterprise default", "the
-judge passes green cards"). **Summary and counting claims are claims too** —
+done ("add a retry to the upload", "the cache expires after an hour", "the
+linter allows unused imports"). **Summary and counting claims are claims too** —
 "five artefacts carry the knowledge", "there are three reasons", "two files
 disagree" all promise a specific set. Never make the reader read on to
 discover *which* five/three/two: enumerate the members inline, right where the
@@ -56,8 +58,8 @@ legible instead of a run-on block. Never merge the five into one flowing
 paragraph; that is the unreadable form the label style exists to prevent.
 
 If any of the five can't be answered from what you know: **that's a gap, not a
-detail to skip.** Investigate it (read the file, run the command, check the
-harvest) or, if genuinely unresolved, write it into the document as an
+detail to skip.** Investigate it (read the file, run the command, search the
+brain) or, if genuinely unresolved, write it into the document as an
 explicit open question — `> ⚠ Open: <what's unknown and how to resolve it>`.
 Never paper over a gap with confident vague prose. The whole value of a
 deep-dive is that it doesn't leave the reader where a one-pager does.
@@ -72,8 +74,8 @@ deep-dive is that it doesn't leave the reader where a one-pager does.
 2. **Investigate first, write second.** For a technical topic, this means
    actually reading the code/files and running commands so the Where/How are
    real. Use subagents to parallelize investigation across claims when there
-   are many and they're independent. A deep-dive that cites `page-judge.mjs`
-   line-for-line beats one that says "the judge checks colours".
+   are many and they're independent. A deep-dive that cites `lint.config.mjs`
+   line-for-line beats one that says "the linter checks imports".
 
 3. **Expand each claim into a section** using the loop. A claim becomes a
    short section that a reader can act on: what precisely, why it matters,
@@ -93,7 +95,7 @@ deep-dive is that it doesn't leave the reader where a one-pager does.
 6. **Link internal cross-references.** When the document names something it
    describes elsewhere — a role in a summary matrix, a leak referenced from the
    worked example, a term with its own section — make it an in-page anchor
-   link: `[Creator](#creator-editor)`. brain-explain gives every heading a slug
+   link: `[Admin](#admin-role)`. brain-explain gives every heading a slug
    id (lowercased, spaces→`-`), so a reader in a table can jump straight to the
    full treatment instead of hunting. A reference table whose rows are just
    plain text, when each row has a section, is a missed link — wire it.
@@ -110,7 +112,7 @@ deep-dive is that it doesn't leave the reader where a one-pager does.
 | One-pager | deep-dive |
 |---|---|
 | States the claim | Proves it (5-question loop) |
-| "Add colour roles" | Shows the exact JSON edit, the file, why membership≠permission, the judge line that misses it, when it applies |
+| "Add a retry" | Shows the exact code edit, the file, why a timeout is not a failure, the test that misses it, when it applies |
 | Adjectives ("better", "clean") | Concrete targets and mechanisms |
 | Skips gaps silently | Flags gaps as explicit open questions |
 | Read once | Has a worked example + a repeatable ritual |
@@ -132,8 +134,8 @@ deep-dive is that it doesn't leave the reader where a one-pager does.
 ## The Glossary is not optional
 
 A deep-dive names things a newcomer won't know — code identifiers
-(`resolveRole`, `off()`), file names (`design-constants.json`), domain terms
-(`impersonation`, `four-eyes`, `status-only role`), acronyms (RBAC, ADC, SA).
+(`resolveConfig`, `off()`), file names (`settings.json`), domain terms
+(`idempotent`, `four-eyes`, `read-only role`), acronyms (RBAC, TTL, SLA).
 A one-pager assumes you already know them; a deep-dive **defines every one it
 uses**, so a reader who lands cold can still follow it.
 
@@ -162,6 +164,10 @@ Rules:
   language — unless the user explicitly asks for another language. The chat
   around it stays in the user's language; only the rendered artifact is
   English by default. This avoids a translate-round after the fact.
+  When the user wants it in two languages, write the English `index.md` plus a
+  translated sibling `index.<lang>.md` (own frontmatter, `lang:` set, Dutch loop
+  labels `**Wat.**` … `**Wanneer.**`). brain-explain renders both into one page
+  with a language switch; render the base note only.
 - Length serves depth, not the reverse. A deep-dive is long because every
   claim earned its expansion — never padded to look thorough.
 - **READ `system/explainers/copy-norms.md` BEFORE drafting any visible copy, and
@@ -171,6 +177,9 @@ Rules:
   enforces it mechanically. The most common re-render cause is rule 6: the gate
   auto-fails em-dashes (`—`), en-dashes (`–`) and double-hyphens (`--`); write
   em-dash-free from the first draft (use a period, colon, or parentheses instead).
+- Charts and diagrams: render them with the **page-charts** skill to an `.svg` next to the
+  note (`chart.mjs spec.json --out figures/x.svg`) and embed as `![caption](figures/x.svg)`;
+  brain-explain escapes inline HTML, so an inline `<svg>` would show as text.
 - Reuse everything: brain-explain for rendering + theme + norms, the vault's
   `new-note.sh` for frontmatter/UUID, subagents for parallel investigation.
 - If the user names a theme, pass it through to brain-explain; otherwise

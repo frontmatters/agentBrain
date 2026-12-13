@@ -112,7 +112,10 @@ class GuardTests(unittest.TestCase):
             # Execute the addon from a path with spaces, still isolated from real HOME.
             addon = Path(root) / 'test addon'
             shutil.copytree(ADDON, addon)
-            env = {**os.environ, 'HOME': home}
+            # A copied addon finds its brain through AGENTBRAIN_DIR (scripts/lib/agent-dirs.sh);
+            # an exported Claude override must not redirect the isolated home.
+            env = {**os.environ, 'HOME': home, 'AGENTBRAIN_DIR': str(ADDON.parents[2])}
+            env.pop('CLAUDE_CONFIG_DIR', None); env.pop('AGENTBRAIN_HOME', None)
             settings = Path(home) / '.claude/settings.json'
             for script in ('install.sh', 'install.sh'):
                 subprocess.run(['bash', str(addon / script)], env=env, check=True, capture_output=True)

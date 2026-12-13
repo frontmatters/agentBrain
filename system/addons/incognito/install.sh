@@ -4,16 +4,19 @@
 # PreToolUse guard is wired into Claude Code settings. Idempotent; never destructive.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BRAIN_ROOT="$(cd "$HERE/../../.." && pwd)"
+BRAIN_ROOT="${AGENTBRAIN_DIR:-$(cd "$HERE/../../.." && pwd)}"
 # shellcheck source=scripts/lib/vault.sh
 . "$BRAIN_ROOT/scripts/lib/vault.sh"
+
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$BRAIN_ROOT/scripts/lib/agent-dirs.sh"
 
 chmod +x "$HERE"/*.sh "$HERE"/bin/* 2>/dev/null || true
 mkdir -p "$VAULT_DIR/sessions"
 
 GUARD="$HERE/claude-pretooluse-guard.sh"
 BANNER="$HERE/session-banner.sh"
-SETTINGS="$HOME/.claude/settings.json"
+SETTINGS="$(claude_settings_file)"
 
 if [[ -f "$SETTINGS" ]]; then
 	if grep -q 'incognito/claude-pretooluse-guard.sh' "$SETTINGS"; then

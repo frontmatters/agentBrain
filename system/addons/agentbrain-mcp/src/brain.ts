@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 
 // Brain root, resolved LAZILY on each call: explicit env (tests / sandboxes) wins, else the
@@ -7,11 +7,11 @@ import { join, relative, resolve, sep } from "node:path";
 // — e.g. `bun test` evaluating several test files that each set AGENTBRAIN_DIR — every call
 // reads the current env instead of whichever value happened to be cached at first import.
 //
-// Checkout and vault env vars mirror the bash side so the MCP server, Pi guard and shell
-// tooling never resolve to different stores (notably the incognito flag check).
-//   - AGENTBRAIN_DIR  — the vault path DIRECTLY (no suffix); used by tests/sandboxes, wins.
-//   - AGENTBRAIN_HOME — a HOME dir; vault is <home>/agentBrain. This matches the bash semantics
-//     in system/addons/incognito/{is-incognito.sh,bin/incognito} (`${AGENTBRAIN_HOME:-$HOME}/agentBrain`).
+// Checkout and vault env vars mirror the bash side (scripts/lib/vault.sh) so the MCP server,
+// Pi guard and shell tooling never resolve to different stores (notably the incognito flag).
+//   - AGENTBRAIN_DIR  — the brain checkout root DIRECTLY (no suffix); used by tests/sandboxes,
+//     wins. The vault is NOT this path: see vaultDir() (AGENTBRAIN_VAULT, else <root>/vault).
+//   - AGENTBRAIN_HOME — a HOME dir; the checkout root is then <home>/agentBrain.
 export function brainRoot(): string {
   if (process.env.AGENTBRAIN_DIR) return process.env.AGENTBRAIN_DIR;
   return join(process.env.AGENTBRAIN_HOME ?? homedir(), "agentBrain");
@@ -73,6 +73,19 @@ export function brainPath(...parts: string[]): string {
     throw new Error(`Path escapes agentBrain root: ${parts.join("/")}`);
   }
   return full;
+}
+
+// The identity of the file a path really opens: brainRel() after every symlink is followed,
+// or null when it lands outside both the vault and the checkout. brainPath() is lexical, so a
+// symlink inside the vault passes it whatever it points at; a scope check that must hold
+// runs on this. The vault is tried first: in a checkout it is itself a symlink to elsewhere.
+export function realBrainRel(full: string): string | null {
+  const real = realpathSync(full);
+  const disk = realpathSync(vaultDir());
+  if (within(disk, real)) return "local" + real.slice(disk.length).split(sep).join("/");
+  const root = realpathSync(brainRoot());
+  if (within(root, real)) return relative(root, real).split(sep).join("/");
+  return null;
 }
 
 // Resolve a write target, refusing anything outside the active vault.

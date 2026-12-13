@@ -4,8 +4,8 @@
 # block that each setup-<client>.sh installs into its client config file.
 #
 # Sourced, not run directly: the list of brain files to read lives in exactly
-# one place, so it cannot drift between clients (it used to be copy-pasted per
-# client, and some copies silently went thin — missing scopes/skills/config).
+# one place, so it cannot drift between clients (a copy per client goes thin
+# silently: missing scopes, skills or config).
 # Clients differ only by their per-agent config filename.
 #
 # Usage (after sourcing):
@@ -43,16 +43,34 @@ agentbrain_pointer_block() {
 # ${vault}/vault/<area>.
 # If a tool needs an absolute path, verify the resolved mount first with
 # \`realpath ${vault}/vault\` rather than inferring it from the checkout name.
+# Because it is a symlink, a \`find\` that starts at \`${vault}/vault\` returns NOTHING: find does not
+# descend into a symlinked argument. No error, no warning — an empty result that reads as
+# "does not exist". Always search it as \`find ${vault}/vault/ ...\` (trailing slash) or
+# \`find -L\`. \`grep -r\` does follow it, so only find is affected.
 # Read these at session start:
-- Architecture: \`${vault}/system/architecture.md\`
-- Patterns: \`${vault}/vault/learnings/patterns.md\`
-- Troubleshooting: \`${vault}/vault/learnings/troubleshooting.md\`
 - Rules: \`${vault}/system/rules.md\`
 - Shared agent config: \`${vault}/system/agent-config/shared.md\`
 - Agent config: \`${vault}/system/agent-config/${agent_config}\`
-- Skills: \`${vault}/system/skills.md\`
 - Brain status (live): \`${vault}/vault/sessions/startup-context.md\` — current open findings + alerts (skip if file absent). Mention any "Reminders due" or "Broken brain commands and links" to the owner before anything else.
-- Preferences scopes: read any existing files under \`${vault}/vault/preferences/organization/\`, \`${vault}/vault/preferences/team/\`, and \`${vault}/vault/preferences/personal/\`.
+# Search patterns and troubleshooting on demand before solving a relevant problem:
+# \`${vault}/vault/learnings/patterns.md\` and \`${vault}/vault/learnings/troubleshooting.md\`.
+# For preferences, inspect each note's When/Wanneer section; read only those relevant
+# to this task from \`${vault}/vault/preferences/organization/\`,
+# \`${vault}/vault/preferences/team/\`, and \`${vault}/vault/preferences/personal/\`.
+# Read \`${vault}/system/skills.md\` when locating a skill and
+# \`${vault}/system/architecture.md\` when exploring the framework.
+
+# Git working rules, every repo. Without them work stays uncommitted on main.
+# 1. A shared checkout on main/master or a lane (dev/next/live) is never a workplace.
+#    Before the first edit: \`git worktree add ../<repo>-wt/<branch> -b <branch>\` and
+#    work only there. Next to the repo, never inside it: tools that walk the main
+#    checkout would take that copy for main. One session, one worktree, one branch.
+# 2. Commit on your branch after every step that works. A session can be cut off
+#    at any moment; uncommitted work is lost to everyone else.
+# 3. End in one of two states. Done: merged into main, tests run there, worktree
+#    removed (\`lsof -a -d cwd -- <dir>\` first) and branch deleted. Not done: WIP
+#    committed on the branch and parked with the park skill.
+# 4. Uncommitted changes in a shared checkout that are not yours: leave them, tell the owner.
 
 # Self-learning: write insights to the brain during sessions.
 # See \`${vault}/system/rules.md\` for the full protocol.

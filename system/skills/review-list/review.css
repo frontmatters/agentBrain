@@ -1,0 +1,141 @@
+/* SPDX-License-Identifier: Apache-2.0
+   review-list: the look of a review page. Theme-agnostic: every colour, face and radius comes from
+   a --rl-* custom property with a sober fallback, so a host maps its own tokens once and the rest
+   follows. Light and dark come from prefers-color-scheme, or from data-theme="light|dark" on <html>
+   (the standalone page's switch, or a host's own theme attribute).
+
+   The variables a host may set (anywhere above .rl, for example on :root):
+     --rl-bg          page ground (standalone only; embedded, the host's ground shows)
+     --rl-surface     cards, fields, the hand-back block
+     --rl-text        body text
+     --rl-muted       secondary text, labels
+     --rl-line        rules and borders
+     --rl-accent      the chosen pill, the primary button, links
+     --rl-on-accent   text on the accent
+     --rl-focus       focus ring (default: the accent)
+     --rl-font        body face (default: the system stack)
+     --rl-font-heading  heading face (default: the body face)
+     --rl-radius      corner radius of fields and blocks (pills stay round)
+     --rl-measure     reading width of running text
+   A host that sets one of them owns it in both themes: map it to a token that already switches. */
+
+.rl {
+  --_bg: var(--rl-bg, #fbfbfa);
+  --_surface: var(--rl-surface, #ffffff);
+  --_text: var(--rl-text, #1c1e21);
+  --_muted: var(--rl-muted, #5b6066);
+  --_line: var(--rl-line, #d9d7d2);
+  --_accent: var(--rl-accent, #2f4f7a);
+  --_on-accent: var(--rl-on-accent, #ffffff);
+  --_focus: var(--rl-focus, var(--_accent));
+  --_font: var(--rl-font, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
+  --_font-heading: var(--rl-font-heading, var(--_font));
+  --_radius: var(--rl-radius, 8px);
+  --_measure: var(--rl-measure, 72ch);
+  color: var(--_text);
+  font-family: var(--_font);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .rl {
+    --_bg: var(--rl-bg, #16171a); --_surface: var(--rl-surface, #1e2024); --_text: var(--rl-text, #ececef);
+    --_muted: var(--rl-muted, #a4a8b0); --_line: var(--rl-line, #353840); --_accent: var(--rl-accent, #a9c1e8);
+    --_on-accent: var(--rl-on-accent, #121418);
+  }
+}
+:root[data-theme="dark"] .rl {
+  --_bg: var(--rl-bg, #16171a); --_surface: var(--rl-surface, #1e2024); --_text: var(--rl-text, #ececef);
+  --_muted: var(--rl-muted, #a4a8b0); --_line: var(--rl-line, #353840); --_accent: var(--rl-accent, #a9c1e8);
+  --_on-accent: var(--rl-on-accent, #121418);
+}
+
+.rl *, .rl *::before, .rl *::after { box-sizing: border-box; }
+.rl [hidden] { display: none !important; }
+.rl h1, .rl h2, .rl h3 { font-family: var(--_font-heading); font-weight: 600; line-height: 1.25; text-wrap: balance; max-width: var(--_measure); }
+.rl h1 { font-size: clamp(1.75rem, 4vw, 2.4rem); margin: 0 0 0.25rem; }
+.rl h2 { font-size: 1.4rem; margin: 2.5rem 0 0.75rem; }
+.rl h3 { font-size: 1.15rem; margin: 1.75rem 0 0.5rem; }
+.rl p { margin: 0 0 0.75rem; max-width: var(--_measure); }
+.rl a { color: var(--_accent); text-underline-offset: 0.2em; }
+.rl code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
+.rl li { overflow-wrap: anywhere; }
+.rl :focus-visible { outline: 3px solid var(--_focus); outline-offset: 2px; }
+.rl-id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.8125rem; color: var(--_muted); margin: 0 0 1.25rem; }
+.rl-intro { margin-bottom: 1rem; }
+.rl ul.rl-plain { margin: 0 0 1rem; padding-left: 1.25rem; max-width: var(--_measure); }
+
+/* The checklist, without JavaScript: a square per item, drawn in CSS. */
+.rl ul.rl-items { list-style: none; margin: 0 0 1.25rem; padding: 0; }
+.rl li.rl-item { position: relative; padding: 0.75rem 0 0.75rem 2rem; border-top: 1px solid var(--_line); }
+.rl li.rl-item::before { content: ""; position: absolute; left: 0; top: 1.15rem; width: 0.95rem; height: 0.95rem; border: 1.5px solid var(--_muted); border-radius: 2px; }
+.rl-item__text { max-width: var(--_measure); }
+
+/* Enhanced (review.js adds .rl--live): text left and pills right on a wide screen, stacked on a phone. */
+.rl--live li.rl-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; padding-left: 0; }
+.rl--live li.rl-item::before { content: none; }
+@media (min-width: 64rem) {
+  .rl--live li.rl-item { grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.5rem; align-items: start; }
+  .rl--live .rl-item > .rl-pills { grid-column: 2; grid-row: 1; justify-content: flex-end; }
+  .rl--live .rl-more { grid-column: 1 / -1; }
+}
+.rl-pills { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.rl-pill {
+  min-height: 2.75rem; padding: 0 1rem; border-radius: 999px;
+  border: 1px solid var(--_line); background: var(--_surface); color: var(--_text);
+  font: inherit; font-size: 0.9375rem; font-weight: 500; line-height: 1.2; cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.rl-pill:hover { border-color: var(--_accent); }
+/* Chosen: filled, not only another colour. */
+.rl-pill[aria-pressed="true"] { background: var(--_accent); border-color: var(--_accent); color: var(--_on-accent); }
+.rl-more { display: grid; gap: 0.5rem; justify-items: start; }
+.rl-link { min-height: 2.75rem; padding: 0 0.25rem; border: 0; background: none; color: var(--_accent); font: inherit; font-size: 0.9375rem; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+.rl-note { width: 100%; max-width: 44rem; }
+.rl-note label { display: block; margin: 0 0 0.25rem; font-size: 0.9375rem; font-weight: 500; color: var(--_muted); }
+.rl-note textarea, .rl-handback__fallback {
+  display: block; width: 100%; min-height: 4.25rem; padding: 0.75rem 1rem; resize: vertical; overflow: hidden;
+  font: inherit; color: var(--_text); background: var(--_surface);
+  border: 1px solid var(--_line); border-radius: var(--_radius);
+}
+.rl-note textarea:focus-visible, .rl-handback__fallback:focus-visible { border-color: var(--_accent); }
+
+.rl-local { color: var(--_muted); font-size: 0.9375rem; }
+.rl-tools { display: grid; gap: 0.75rem; margin: 0 0 1.5rem; }
+.rl-hint { margin: 0; color: var(--_muted); }
+.rl-count { margin: 0; font-size: 1.125rem; font-weight: 600; }
+.rl-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.rl-filter__label { font-size: 0.9375rem; font-weight: 500; color: var(--_muted); }
+
+.rl-handback { display: grid; gap: 0.75rem; max-width: var(--_measure); margin: 0 0 1.5rem; padding: 1.25rem; border: 1px solid var(--_line); border-radius: var(--_radius); background: var(--_surface); }
+.rl-handback--end { margin-top: 2.5rem; }
+.rl .rl-handback h2 { margin: 0; font-size: 1.3rem; }
+.rl-handback__title { margin: 0; font-weight: 600; }
+.rl-handback__actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.rl-handback p { margin: 0; }
+.rl-handback__mail { color: var(--_muted); }
+.rl-handback__status:empty { display: none; }
+.rl-wipe { color: var(--_muted); font-size: 0.875rem; }
+.rl-btn {
+  min-height: 2.75rem; padding: 0 1.25rem; border-radius: var(--_radius);
+  border: 1px solid var(--_accent); background: transparent; color: var(--_accent);
+  font: inherit; font-weight: 500; cursor: pointer;
+}
+.rl-btn--primary { background: var(--_accent); color: var(--_on-accent); }
+
+/* Standalone page only: the ground, the column and the theme switch. */
+.rl--page { margin: 0; background: var(--_bg); }
+.rl-shell { max-width: 68rem; margin: 0 auto; padding: 2.5rem 1rem 6rem; position: relative; }
+.rl-theme { position: absolute; top: 2.5rem; right: 1rem; display: flex; border: 1px solid var(--_line); border-radius: var(--_radius); overflow: hidden; }
+.rl-theme button { min-width: 2.75rem; min-height: 2.75rem; display: grid; place-items: center; border: 0; border-right: 1px solid var(--_line); background: transparent; color: var(--_muted); cursor: pointer; }
+.rl-theme button:last-child { border-right: 0; }
+.rl-theme button:hover { color: var(--_text); }
+.rl-theme button[aria-pressed="true"] { color: var(--_on-accent); background: var(--_accent); }
+.rl-theme svg { width: 16px; height: 16px; display: block; }
+.rl--page .rl-head h1 { padding-right: 9.5rem; }
+@media (max-width: 36rem) {
+  .rl-theme { position: static; width: max-content; margin: 0 0 1.25rem; }
+  .rl--page .rl-head h1 { padding-right: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) { .rl-pill { transition: none; } }

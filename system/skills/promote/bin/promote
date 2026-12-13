@@ -68,19 +68,24 @@ case "$VERB" in
 esac
 
 FORCE=0
+ALLOW_EXPERIMENTAL=0
 INPUT_PATH=""
 for arg in "$@"; do
     case "$arg" in
         --force) FORCE=1 ;;
+        --allow-experimental) ALLOW_EXPERIMENTAL=1 ;;
         -h|--help)
             cat <<EOF
 $VERB — agentBrain mirror-path swapper
 
 Usage:
-  promote <local-path>  [--force]
+  promote <local-path>  [--force] [--allow-experimental]
   demote  <system-path> [--force]
 
 Mirror folders: ${MIRROR_FOLDERS[*]}
+An artifact with an \`experimental:\` block needs 2 recorded uses to be
+promoted; --allow-experimental is the owner's explicit override. The block is
+removed on promotion (the artifact graduates).
 See SPEC.md for full behavior. Exit codes: 0 ok, 1 validation, 2 target exists, 3 non-mirror.
 EOF
             exit 0
@@ -191,6 +196,44 @@ if [[ "$TARGET" != "$EXPECTED_TARGET_PREFIX"* ]]; then
     exit 1
 fi
 
+# --- experimental gate (promote local -> system only) ---
+# The owner's rule: promote something only once it proved useful twice. A skill
+# or add-on that carries an `experimental:` block (SKILL.md, or an add-on's
+# manifest.md) needs >= 2 entries under `uses:`; with fewer, stop and tell the
+# owner, unless they explicitly override with --allow-experimental. Checked
+# before anything is moved or trashed. Block shape: system/skills.md.
+exp_uses() { awk '/^---[[:space:]]*$/{fm++;next} fm!=1{next} /^experimental:[[:space:]]*$/{s=1;next} s&&/^[^[:space:]]/{s=0;u=0} s&&/^[[:space:]]+uses:/{l=$0;sub(/^[[:space:]]+uses:[[:space:]]*/,"",l);sub(/[[:space:]]*#.*$/,"",l);if(l~/^\[/){gsub(/[][[:space:]]/,"",l);m=split(l,a,",");for(i=1;i<=m;i++)if(a[i]!="")n++;u=0}else u=1;next} s&&u&&/^[[:space:]]+-[[:space:]]*[^[:space:]]/{n++;next} s&&u&&/^[[:space:]]+[A-Za-z_]+:/{u=0} END{print n+0}' "$1"; }
+# Frontmatter only: a YAML example in the body (docs) is not a block.
+exp_has() { awk '/^---[[:space:]]*$/{fm++; if(fm>1)exit; next} fm==1&&/^experimental:[[:space:]]*$/{f=1;exit} END{exit !f}' "$1"; }
+# Drop the `experimental:` block (and its indented lines) from the first frontmatter.
+exp_strip() {
+    local tmp="$1.exp-strip.$$"
+    awk '/^---[[:space:]]*$/{fm++; s=0; print; next} fm==1&&/^experimental:[[:space:]]*$/{s=1;next} fm==1&&s&&/^[[:space:]]+[^[:space:]]/{next} {s=0; print}' "$1" > "$tmp" && cat "$tmp" > "$1"
+    rm -f "$tmp"
+}
+# The files of an artifact that may carry the block, relative to its root.
+exp_candidates() {  # <root>
+    if [ -d "$1" ]; then
+        local f; for f in SKILL.md manifest.md; do [ -f "$1/$f" ] && echo "$1/$f"; done
+    else
+        case "$1" in *.md) echo "$1" ;; esac
+    fi
+    return 0
+}
+if [ "$VERB" = "promote" ]; then
+    while IFS= read -r ef; do
+        [ -n "$ef" ] || continue
+        exp_has "$ef" || continue
+        uses="$(exp_uses "$ef")"
+        if [ "$uses" -lt 2 ] && [ "$ALLOW_EXPERIMENTAL" -ne 1 ]; then
+            echo "$VERB: refusing — '${ef#$FROM_ROOT/}' is experimental with $uses recorded use(s); promotion needs 2." >&2
+            echo "  Record each real application under experimental.uses, or keep it in vault/ until it earns its second use." >&2
+            echo "  The owner can override explicitly: $VERB <path> --allow-experimental" >&2
+            exit 1
+        fi
+    done < <(exp_candidates "$SOURCE")
+fi
+
 # --- handle existing target ---
 if [ -e "$TARGET" ]; then
     if [ "$FORCE" -ne 1 ]; then
@@ -233,3 +276,13 @@ fi
 mkdir -p "$(dirname "$TARGET")"
 mv "$SOURCE" "$TARGET"
 echo "${VERB}d: $SOURCE → $TARGET"
+
+# A promoted experiment graduates: its `experimental:` block goes.
+if [ "$VERB" = "promote" ]; then
+    while IFS= read -r ef; do
+        [ -n "$ef" ] || continue
+        exp_has "$ef" || continue
+        exp_strip "$ef"
+        echo "$VERB: removed the experimental block from ${ef#$TO_ROOT/} (graduated)"
+    done < <(exp_candidates "$TARGET")
+fi

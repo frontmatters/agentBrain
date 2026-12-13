@@ -86,6 +86,11 @@ fi
 clear_git_env
 # shellcheck source=scripts/lib/repo-snapshot.sh
 . "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../lib/repo-snapshot.sh"
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../lib/agent-dirs.sh"
+# shellcheck source=scripts/lib/addons-path.sh
+. "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../lib/addons-path.sh"
+SECRET_GUARD_DIR="$(addon_dir secret-guard)"
 
 # The full list below runs in a source checkout. A release ships without
 # scripts/tests/ and the framework-only checks; there it runs --user.
@@ -97,6 +102,8 @@ framework_checks=(
 	"bash scripts/checks/check-license.sh"
 	"bash scripts/checks/check-addons.sh"
 	"bash scripts/checks/check-addon-distribution.sh"
+	"bash scripts/checks/check-signposts.sh --tree" # public changelogs never say what a cleanup removed
+	"bash scripts/checks/check-essential-pins.sh" # each essential add-on has one pinned offline-minimum version
 	"bash scripts/checks/check-deprecations.sh"
 	"bash scripts/checks/check-explainers.sh"
 	"bash scripts/checks/check-architecture.sh"
@@ -114,6 +121,8 @@ framework_checks=(
 	"bash scripts/checks/check-skills-index.sh"
 	"bash scripts/checks/check-skills-catalogue.sh" # add-on skills named by their id with a description; registry index lag is a warning
 	"bash scripts/tests/test-check-skills-catalogue.sh" # the catalogue check fails a misnamed add-on skill, only warns on registry lag
+	"bash scripts/checks/check-skill-experimental.sh" # experiments older than 60 days with fewer than 2 uses ask for a decision (warning only)
+	"bash scripts/tests/test-check-skill-experimental.sh" # stale, malformed and deprecated+experimental blocks warn; never a failure
 	"bash scripts/checks/check-ksc.sh"
 	"bash scripts/checks/check-source-paths.sh"
 	"bash scripts/checks/check-writing-style.sh"
@@ -126,13 +135,17 @@ framework_checks=(
 	"bash scripts/checks/check-session-update-quiet.sh"
 	"bash scripts/checks/check-client-pointers.sh"
 	"bash scripts/tests/test-addons.sh"
-	"python3 system/addons/secret-guard/tests/test-secret-guard.py" # pre-tool scanner and isolated hook installation
+	"python3 \"$SECRET_GUARD_DIR/tests/test-secret-guard.py\"" # pre-tool scanner and isolated hook installation
 	"bash scripts/tests/test-addons-vault-resolver.sh"  # enable/disable and skill linking find the vault through vault.sh, like check-skill-links
+	"bash scripts/tests/test-addons-path.sh"  # one runtime resolver for an addon dir: state wins, then bundled
+	"bash scripts/tests/test-skill-sync-guard.sh"  # a foreign add-on state never prunes the real agent skill dirs
 	"bash scripts/tests/test-addons-registry-auth.sh"  # a private registry: token by reference, never in argv, only to its own origin
 	"bash scripts/tests/test-addon-kind.sh"  # every add-on manifest names a kind and carries the fields that kind requires
 	"bash scripts/tests/test-channel-resolve.sh"
 	"bash scripts/tests/test-channel-next.sh"  # public next selects RC tags only
 	"bash scripts/tests/test-editors.sh"
+	"bash scripts/tests/test-install-ps1.sh"  # Windows entry point: WSL2 + distro, then the Linux installer (stub wsl.exe; skips without pwsh)
+	"bash scripts/tests/test-windows.sh"  # the Windows side from WSL: profile, apps, winget, Obsidian, Cursor (stubbed interop)
 	"bash scripts/checks/check-links.sh"
 	"bash scripts/checks/check-symlinks.sh"
 	"bash scripts/checks/check-events.sh"
@@ -155,11 +168,16 @@ framework_checks=(
 	"bash scripts/tests/test-note-id-real-vault-path.sh" # a wrong note id is refused through the vault link, the real vault path and the hook link
 	"bash scripts/tests/test-uninstall-leftovers.sh" # uninstall removes agent files setup created and keeps the user's
 	"bash scripts/tests/test-uninstall-pi-links.sh" # uninstall removes only Pi links that point into this checkout
+	"bash scripts/tests/test-pi-wrapper-loop.sh" # the Pi wrapper skips cmux shims and itself, and refuses an exec loop; fake pi scripts only
 	"bash scripts/tests/test-cli-links.sh" # checkout CLI links and startup check use throwaway HOME
+	"bash scripts/tests/test-move-agentbrain.sh" # move-agentbrain with a stub doctor: confirm, editor dirs, abort
+	"bash scripts/tests/test-doctor-fast.sh" # --fast skips the checks of this machine's installed config; the full doctor keeps them
 	"bash scripts/tests/test-doctor-user.sh" # --user checks the install, not the source; brain doctor runs it, --dev the full list
 	"bash scripts/tests/test-bootstrap-redirect.sh" # old Pi bootstrap entry point reaches the installer bootstrap; stub, installs nothing
 	"bash scripts/tests/test-install-lightpanda.sh" # the Lightpanda reinstall prompt works and SKILL.md names shipped guides; stubs, installs nothing
 	"bash scripts/tests/test-tool-update.sh" # isolated fake managers + process clock; never installs a real tool
+	"bash scripts/tests/test-brain-menu-tool-update.sh" # bare-menu cascade tools -> tool -> check; read-only
+	"bash scripts/tests/test-ssh-hosts.sh" # isolated private inventory and SSH config; never touches real hosts
 )
 
 # Pi-agent checks — only when Pi is installed
@@ -169,7 +187,7 @@ if [ "$PI_LENS_STRICT" = true ]; then
 fi
 
 pi_checks=()
-if command -v pi >/dev/null 2>&1 || [ -d "${AGENTBRAIN_HOME:-$HOME}/.pi/agent" ]; then
+if command -v pi >/dev/null 2>&1 || [ -d "$(pi_agent_dir)" ]; then
 	pi_checks=(
 		"$pi_lens_check"
 		"bash scripts/checks/check-pi-extension-types.sh"
@@ -185,14 +203,14 @@ addon_checks=()
 while IFS= read -r addon_check; do
 	[ -n "$addon_check" ] && addon_checks+=("$addon_check")
 done < <(bash scripts/lib/addon-doctor-tests.sh)
-public_checks=("${framework_checks[@]}" "${pi_checks[@]}" "${addon_checks[@]}")
+public_checks=(${framework_checks[@]+"${framework_checks[@]}"} ${pi_checks[@]+"${pi_checks[@]}"} ${addon_checks[@]+"${addon_checks[@]}"})
 
 local_checks=(
-	"bash scripts/checks/check-onboarding.sh"   # onboarding completeness (G2/E2)
+	"bash scripts/checks/check-onboarding.sh"   # onboarding completeness
 	"bash scripts/checks/check-nda.sh --system" # owner names in the shipping layer
 	"bash scripts/checks/check-tree-purity.sh"  # the public tree is framework + addons, nothing else
-	"bash scripts/tests/test-onboard-choices.sh"   # onboarding fixed-choice schema (G5/G6)
-	"bash scripts/tests/test-onboard-identity.sh"   # onboarding identity template (G1/R3)
+	"bash scripts/tests/test-onboard-choices.sh"   # onboarding fixed-choice schema
+	"bash scripts/tests/test-onboard-identity.sh"   # onboarding identity template
 	"bash scripts/tests/test-check-prerequisites.sh"   # prerequisites preflight (clean-install)
 	# Validates the machine install (brain.json namespace, vault/, alias, git
 	# hooks) — meaningless against a bare artifact checkout, so not in CI.
@@ -216,6 +234,15 @@ local_checks=(
 	"bash scripts/tests/test-factory-paths.sh"    # checkout paths come from factory.json
 	"bash scripts/tests/test-factory-obeya.sh"    # andon and obeya, from every kind of factory
 	"python3 system/skills/factory-builder/bin/test-factory-profiles.py"   # standard and composite profiles read the same lanes in doctor and registry
+	"bash scripts/tests/test-node-runtime-libs.sh"   # an installed node that cannot start is not ready (libatomic)
+	"bash scripts/tests/test-bun-unzip.sh"           # bun's installer needs unzip; WSL Ubuntu lacks it
+	"bash scripts/tests/test-prompt-text.sh"         # a text prompt opens fd 3 itself; no identity prompt under --yes
+	"bash scripts/tests/test-prompt-unattended.sh"   # under --yes every prompt takes its default, never waits (helper + embedded)
+	"bash scripts/tests/test-addon-brain-root-fresh-vault.sh" # a vault with no add-ons yet is a vault
+	"bash scripts/tests/test-foreign-skills.sh"  # skills an agent has that agentBrain did not install are named
+	"bash system/skills/remarkable/scripts/test-rm-batch.sh"    # reMarkable batch: preflight refuses before anything changes
+	"bash system/skills/remarkable/scripts/test-rm-setup.sh"    # rmapi build per platform, installed only on a matching digest
+	"bash system/skills/remarkable/scripts/test-rm-template.sh"  # page templates are well-formed PDFs
 	"bash scripts/tests/test-factory-legacy.sh"   # a succeeded factory is archived, and its successor keeps its own history
 	"bash scripts/tests/test-edge-identity.sh"    # an edge build can name itself
 	"bash scripts/checks/check-vault-hygiene.sh" # foreign checkouts belong beside the vault
@@ -243,6 +270,20 @@ local_checks=(
 	"bash scripts/tests/test-brain-update.sh"                           # brain-update against throwaway repos
 	"bash scripts/tests/test-brain-update-next.sh"                      # stable↔RC FF, explicit switch and rollback
 	"bash scripts/tests/test-capability-install.sh"                     # capability install helper
+	"bash scripts/tests/test-offer-unattended.sh"                       # offer_install never asks under --yes, even with a terminal (wsl.exe)
+	"bash scripts/tests/test-offer-sudo.sh"                             # a sudo package install runs after an explicit yes, never by default or under --yes; piped sudo stays show-only
+	"bash scripts/tests/test-check-signposts.sh"                         # signpost sentences fail, neutral and feature text passes
+	"bash scripts/tests/test-setup-no-sudo.sh"                          # setup.sh never runs sudo itself; jq goes through offer_install
+	"bash scripts/tests/test-configure-pi-dead-node.sh"                 # a node that cannot start skips Pi instead of stopping the install
+	"bash scripts/tests/test-configure-pi-broken-extension.sh"          # a broken extension is named and configure-pi carries on
+	"bash scripts/tests/test-configure-pi-own-extensions.sh"            # Pi setup leaves a user's own extension links alone
+	"bash scripts/tests/test-doctor-bash32.sh"                          # the doctor lists its checks under the bash a Mac ships
+	"bash scripts/tests/test-configure-pi-no-pi.sh"                     # configure-pi runs to the end without Pi
+	"bash scripts/tests/test-installer-flow.sh"                         # install.sh: no login shell or forced /dev/tty unattended; refuses a dirty checkout; personalize asked last
+	"bash scripts/tests/test-dashboard-offer.sh"                        # setup offers the agent-dashboard once (default no, never under --yes), with tmux on Linux
+	"bash scripts/tests/test-offer-install-many.sh"                     # missing sudo packages are offered in one question naming the combined command
+	"bash scripts/tests/test-agent-clis-uninstall.sh"                   # 'mark all' never uninstalls; uninstalls are confirmed once
+	"bash scripts/tests/test-prereq-pipe-installers.sh"                 # nvm, bun and Homebrew questions name the exact command; Homebrew never unattended
 	"bash scripts/tests/test-check-cmdb-coverage.sh"                    # CMDB coverage check
 	"bash scripts/tests/test-check-onboarding.sh"                       # check-onboarding unit tests
 	"bash scripts/tests/test-setup-pi-once.sh"                       # Pi setup once, before doctor, fail closed
@@ -255,10 +296,14 @@ local_checks=(
 	"bash scripts/checks/check-skill-tests.sh"                           # every test a skill ships with, discovered not listed
 	"bash scripts/checks/check-sandbox-home.sh"                        # the release sandbox must stay a sandbox
 	"bash scripts/checks/check-toolpaths.sh"                             # probe a user-scoped tool only after loading its paths
+	"bash scripts/checks/check-agent-dirs.sh"                            # an agent config dir is resolved through scripts/lib/agent-dirs.sh, never spelled
+	"bash scripts/checks/check-addon-dir.sh"                             # an addon dir is resolved through scripts/lib/addons-path.sh, never spelled
+	"bash scripts/checks/check-addon-brain-root.sh"                      # an addon script reads AGENTBRAIN_DIR before walking up to scripts/lib
 	"bash scripts/checks/check-exemptions.sh"                            # every exemption has a reason and an end date
 	"bash scripts/tests/test-models-merge.sh"                            # models.json upsert never removes a provider
 	"bash scripts/tests/test-skill-link-remedies.sh"                     # a failing check names a command that can fix it
 	"bash scripts/tests/test-onboard-preserves.sh"                       # the wizard owns answer bullets, not the files
+	"bash scripts/tests/test-onboard-wizard-default.sh"                 # a non-first default reaches prompt-helper as a one-based string
 	"bash scripts/tests/test-decisions.sh"                              # check-decisions behaviour
 	"bash scripts/tests/test-vault-var-names.sh"                        # one vault location, whichever name sets it
 	"bash scripts/tests/test-report-index-root.sh"                     # index builders find root + vault from any cwd
@@ -271,6 +316,7 @@ local_checks=(
 	"bash scripts/tests/test-installer-prompts.sh"                      # installer prompt helper contract
 	"bash scripts/tests/test-park-system.sh"                            # park and unpark round trip
 	"bash scripts/tests/test-platform.sh"                               # platform.sh detection
+	"bash scripts/tests/test-desktop.sh"                                # notify and open per OS, WSL included
 	"bash scripts/tests/test-prompt-cache-hygiene.sh"                   # prompt cache hygiene
 	"bash scripts/tests/test-report-stale.sh"                           # report-stale flags cold notes
 	"bash scripts/tests/test-security-defaults.sh"                      # OWASP LLM defaults
@@ -286,6 +332,8 @@ local_checks=(
 	"bash scripts/tests/test-tree-purity.sh"     # a tracked file outside the framework is refused
 	"bash scripts/tests/test-private-skill-boundary.sh" # no .private file under public system/
 	"bash scripts/tests/test-vault-lib.sh"       # one vault path definition, ratchet on the old spelling
+	"bash scripts/tests/test-check-open-work.sh" # open git work -> findings; stand-in scan, no real repo
+	"bash scripts/tests/test-post-checkout.sh" # a new worktree links the main vault and brain.json
 	"bash scripts/checks/check-doc-paths.sh" # every path a public doc names exists (or is an example, a registry add-on, source-checkout material)
 	"bash scripts/checks/check-vault-spelling.sh --docs" # prose names the vault as vault/, never local/ as a place
 	"bash scripts/checks/check-vault-spelling.sh --count" # how many literal local/ paths remain
@@ -301,12 +349,25 @@ local_checks=(
 	"bash scripts/tests/test-active-space.sh"
 	"bash scripts/tests/test-context.sh"
 	"bash scripts/tests/test-loop-tick.sh"
+	"bash scripts/tests/test-check-gitea-ratchet.sh"
+	"bash scripts/tests/test-check-security-advisories.sh"
+	"bash scripts/tests/test-check-product-notes.sh"
 	"bash scripts/tests/test-spaces-seal.sh"
 	"bash scripts/tests/test-spaces-extract.sh"
 	"bash scripts/tests/test-spaces-hygiene.sh"
 	"bash scripts/tests/test-sync-space.sh"
 	"bash scripts/tests/test-sync-vault-cli.sh"
+	"bash scripts/tests/test-sync-vault-pull.sh" # two machines: sync takes the remote first, stops on a conflict
+	"bash scripts/tests/test-run-scheduled-addon.sh" # a scheduled addon runs only where the CMDB says, after admission
+	"bash scripts/tests/test-systemd-user.sh"              # Linux/WSL background jobs: cron->OnCalendar, units, no-systemd message
+	"bash scripts/tests/test-addon-schedule-systemd.sh"    # a scheduled add-on gets a systemd --user timer on Linux/WSL
+	"bash scripts/tests/test-startup-sections.sh"          # add-ons reach the startup context through a finding or bin/startup-section, never by name
+	"bash scripts/tests/test-loop-systemd.sh"              # the daily loop on Linux/WSL
+	"bash scripts/tests/test-lan-systemd.sh"               # LAN git daemon + installer on Linux/WSL, WSL2 NAT line
+	"bash scripts/tests/test-uninstall-background-jobs.sh" # uninstall removes every background job, on both OSes
+	"bash scripts/tests/test-vault-space-egress.sh"  # sync refuses sealed-space metadata and personal export archives
 	"bash scripts/tests/test-git-token.sh"                   # git gets a token header through the environment, and ssh remotes get no token
+	"bash scripts/tests/test-post-commit-autopush.sh"         # auto-push skips linked worktrees unless opted in, and keeps the token out of argv
 	"bash scripts/tests/shared-vault/test-sync-shared.sh"    # the shared-layer sync, checks, gitignore, promote and setup
 	"bash scripts/tests/shared-vault/test-check-shared.sh"
 	"bash scripts/tests/shared-vault/test-gitignore-shared.sh"
@@ -318,7 +379,7 @@ local_checks=(
 
 # In CI mode, skip local-only checks and suppress verbose output
 if [ "$CI_MODE" = true ]; then
-	all_checks=("${public_checks[@]}")
+	all_checks=(${public_checks[@]+"${public_checks[@]}"})
 	# check-explainers spans both layers: themes are public framework, rendered
 	# explainers are vault content. CI validates the shippable artifact, so scope
 	# it to the public themes only (same philosophy as skipping the vault checks).
@@ -328,7 +389,7 @@ if [ "$CI_MODE" = true ]; then
 		fi
 	done
 else
-	all_checks=("${public_checks[@]}" "${local_checks[@]}")
+	all_checks=(${public_checks[@]+"${public_checks[@]}"} ${local_checks[@]+"${local_checks[@]}"})
 fi
 
 # User mode: the health of an install, not of the framework's source. The rest
@@ -346,11 +407,11 @@ user_check_names=(
 )
 if [ "$USER_MODE" = true ]; then
 	user_checks=()
-	for _c in "${public_checks[@]}" "${local_checks[@]}"; do
-		_n="$(basename "$(echo "$_c" | awk '{print $2}')" .sh)"
+	for _c in ${public_checks[@]+"${public_checks[@]}"} ${local_checks[@]+"${local_checks[@]}"}; do
+		_n="$(basename -- "$(echo "$_c" | awk '{print $2}')" .sh)"
 		case " ${user_check_names[*]} " in *" $_n "*) user_checks+=("$_c") ;; esac
 	done
-	all_checks=("${user_checks[@]}")
+	all_checks=(${user_checks[@]+"${user_checks[@]}"})
 	FAST=false  # the fast filter drops vault checks; those are the user's
 fi
 
@@ -360,22 +421,27 @@ fi
 # deploy, and CI. Goal: the safe path is also the fast path.
 if [ "$FAST" = true ] && [ "$USER_MODE" != true ]; then
 	fast_checks=()
-	for _c in "${all_checks[@]}"; do
-		_n="$(basename "$(echo "$_c" | awk '{print $2}')" .sh)"
+	for _c in ${all_checks[@]+"${all_checks[@]}"}; do
+		_n="$(basename -- "$(echo "$_c" | awk '{print $2}')" .sh)"
 		case "$_n" in
 		# Slow test suites + TypeScript pi-extension checks.
 		check-pi-extension-types|test-pi-extensions|test-addons|test-validate-note-id|test-new-note|test-queue|test-loop-tick) continue ;;
 		# Vault/runtime-data scans — about knowledge content, not the framework
 		# code being pushed; they belong in the full doctor, not a code pre-push.
 		check-events|check-links|check-brain-review|check-vault-content|check-vault-private|check-agentbrain-shared|check-learnings-structure|check-explainers) continue ;;
+		# They validate this machine's installed agent config (skill links,
+		# client pointers), not the code being pushed, so a push must not depend on
+		# the machine state. The full doctor (release check, deploy) and the
+		# session-start context still run them.
+		check-skill-links|check-installed-pointers) continue ;;
 		esac
 		fast_checks+=("$_c")
 	done
-	all_checks=("${fast_checks[@]}")
+	all_checks=(${fast_checks[@]+"${fast_checks[@]}"})
 fi
 
 if [ "$LIST_ONLY" = true ]; then
-	printf '%s\n' "${all_checks[@]}"
+	printf '%s\n' ${all_checks[@]+"${all_checks[@]}"}
 	exit 0
 fi
 
@@ -409,8 +475,8 @@ failed_names=()
 unmeasured=0
 unmeasured_names=()
 
-for check in "${all_checks[@]}"; do
-	short_name="$(basename "$(echo "$check" | awk '{print $2}')" .sh)"
+for check in ${all_checks[@]+"${all_checks[@]}"}; do
+	short_name="$(basename -- "$(echo "$check" | awk '{print $2}')" .sh)"
 	# A check must leave this checkout as it found it: no commit, no staged
 	# file, no config write. `git -C ""` addresses the cwd, so one empty
 	# variable in a test fixture is enough to do all three, silently.
@@ -524,13 +590,20 @@ if [ "$USER_MODE" != true ]; then
 # ── Bash syntax ──────────────────────────────
 
 printf '\n▶ bash syntax'
+# Parsed by the bash running the doctor ($BASH). A file that does not parse is
+# counted as a failed check, so the summary below still reports every other one.
 syntax_files=()
+syntax_bad=()
 for file in scripts/*.sh system/pi-config/setup/*.sh .githooks/pre-commit; do
 	[[ -f "$file" ]] || continue
 	syntax_files+=("$file")
-	"$BASH" -n "$file"
+	"$BASH" -n "$file" || syntax_bad+=("$file")
 done
-if [ "$SUMMARY" = true ]; then
+if [ "${#syntax_bad[@]}" -gt 0 ]; then
+	printf '\nBash syntax FAILED under bash %s: %s\n' "$BASH_VERSION" "${syntax_bad[*]}"
+	failed=$((failed + 1))
+	failed_names+=("bash-syntax")
+elif [ "$SUMMARY" = true ]; then
 	printf ' ✅ (%d files)\n' "${#syntax_files[@]}"
 else
 	printf '\nBash syntax passed.\n'

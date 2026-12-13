@@ -128,11 +128,17 @@ hits=$(printf '%s\n' "$hits" |
 	grep -v '^scripts/tests/shared-vault/test-sync-shared\.sh:' |
 	grep -v 'proxy\.example' |
 	grep -v '192\.0\.2\.1' |
+	# A cdnjs library path carries a version (ten, three, one), which the 10.x
+	# private-range rule reads as an address; a public CDN path is no leak.
+	grep -vE 'cdnjs\.cloudflare\.com/ajax/libs/[A-Za-z0-9._-]+/[0-9][0-9.]*/' |
 	grep -v '/home/linuxbrew' |
 	grep -v '/home/demo' |
 	grep -v 'localeCompare' |
 	grep -v 'mymachine\.local' |
 	grep -v 'system/Security-Guidance\.md' |
+	# Minified third-party code vendored into an add-on (web/vendor/*.min.js|css):
+	# its one long line matches the address rules by chance. The denylist below still applies.
+	grep -vE '/web/vendor/[^/:]+\.min\.(js|css):' |
 	grep -v '/bun\.lock:' ||
 	true)
 

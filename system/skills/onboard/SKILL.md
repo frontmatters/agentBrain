@@ -219,7 +219,7 @@ If the addon needs hooks in `~/.claude/settings.json`, the installer prints the
 JSON block — relay that to the user and ask them to paste it (we never auto-edit
 settings.json to avoid corrupting their config).
 
-After installs, suggest running `bash ~/agentBrain/scripts/selftest.sh` (or `/selftest`) to verify.
+After installs, suggest running `bash ~/agentBrain/scripts/selftest.sh` to verify.
 
 ### Step 5 — Locale
 

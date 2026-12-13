@@ -13,11 +13,12 @@ Core framework rules, agent configuration, and integrations.
 
 | File                   | Purpose                                                              |
 | ---------------------- | -------------------------------------------------------------------- |
-| `Rules.md`             | Canonical policy: public/private, write locations, quality standards |
-| `Skills.md`            | Available slash commands and their usage                             |
-| `Lifecycle.md`         | Project PDCA lifecycle phases (plan → build → check → learn)         |
-| `Architecture.md`      | High-level architecture and design decisions                         |
-| `Security-Guidance.md` | Privacy and security rules for public content                        |
+| `rules.md`             | Canonical policy: public/private, write locations, quality standards |
+| `skills.md`            | Available slash commands and their usage                             |
+| `lifecycle.md`         | Project PDCA lifecycle phases (plan → build → check → learn)         |
+| `architecture.md`      | High-level architecture and design decisions                         |
+| `principles.md`        | Cross-project reasoning and improvement principles, including evidenced relationships |
+| `security-guidance.md` | Privacy and security rules for public content                        |
 | `sessions.md`          | Session continuity system documentation                              |
 
 ## Subdirectories

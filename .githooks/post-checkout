@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# post-checkout: a new worktree borrows the main checkout's vault and brain.json.
+#
+# Both are git-ignored, so `git worktree add` does not bring them. Without them
+# the pre-commit (check-nda), the pre-push doctor and every check that reads
+# vault/ or brain.json fail in the worktree, and the git working rules send every
+# session into one. Links only what is missing and what the main checkout has;
+# never fails a checkout.
+[ -f .git ] || exit 0                       # only a linked worktree has a .git file
+main="$(dirname "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)")" || exit 0
+[ "$main" != "$(pwd -P)" ] || exit 0
+for name in vault brain.json; do
+	[ -e "$name" ] || [ -L "$name" ] || [ ! -e "$main/$name" ] || ln -s "$main/$name" "$name" 2>/dev/null || true
+done
+exit 0

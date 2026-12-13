@@ -7,6 +7,14 @@ id: 14929481-1676-5be9-8eee-5ff217a13e53
 
 # Pi Extensions Changelog
 
+## 2026-12-09
+
+- `glm` is deprecated and no longer linked (`.pi-ignore`). It hard-codes GLM 4.6 and older, while the Coding Plan serves up to `glm-5.4`; Pi's built-in `zai` provider lists those and is kept up to date by Pi. Remove `glm.ts` from `.pi-ignore` to keep the old provider.
+- `copy-all`: copies on Linux and WSL too. The clipboard tool is picked per OS from what
+  is installed (pbcopy; clip.exe on WSL, fed UTF-16 so accents survive; wl-copy on Wayland;
+  xclip, xsel), and without one the command says what to install instead of failing on a
+  missing pbcopy.
+
 ## 2026-08-25
 
 - `goal`: SMART gate + resume-recheck, so a goal can actually be verified and

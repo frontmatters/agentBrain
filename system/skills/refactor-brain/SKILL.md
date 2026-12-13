@@ -29,7 +29,7 @@ Do **not** use this skill to silently migrate paths during onboarding or setup. 
 - **Plan before execute** — always show the full plan first.
 - **Ask for confirmation** before changing files.
 - **Never delete information** — rename, move, or archive; do not discard content.
-- **Preserve frontmatter** — keep `id`, `tags`, `type`, `status`, `confidence`, and history.
+- **Preserve frontmatter** — keep `tags`, `type`, `status`, `confidence`, and history. The `id` is a UUID5 of the path, so a note that moves gets a new one (`scripts/uuid5-gen.sh`); keeping the old id makes the commit hook refuse the note.
 - **Update references** — content links, scripts, skill `resources:`, docs, and README references.
 - **Validate after changes** — run naming, privacy, and doctor checks where applicable.
 - **Self-heal after refactors** — this skill must update and validate its own references when affected.
@@ -84,7 +84,7 @@ youtube-digest/
 
 Do not change public paths casually. A public path migration is a compatibility-sensitive change and should be a dedicated prerelease/migration.
 
-New `vault/` content is best lowercase/kebab-case (existing names stay; a rename changes the note id):
+New `vault/` content is best lowercase/kebab-case (existing names stay; a rename changes the note id). `rename-note --normalize` lists the names that are not, and `--apply` renames them one checked rename at a time:
 
 ```text
 vault/projects/my-project/
@@ -180,6 +180,7 @@ Then ask for explicit confirmation.
 After confirmation:
 
 - Create parent directories.
+- To rename or move a single note, use `/rename-note` (`system/skills/rename-note/bin/rename-note`). It moves the note, re-derives the id and rewrites every wiki-link, then proves the link counts or restores everything.
 - Use `git mv` when files are tracked.
 - Use `mv` for untracked local files.
 - Update references with exact replacements.
@@ -219,7 +220,7 @@ Report:
 
 ## Frontmatter requirements
 
-New notes must include frontmatter following `System/Rules.md`.
+New notes must include frontmatter following `system/rules.md`.
 
 Operational notes:
 
@@ -267,7 +268,7 @@ REFERENCES TO UPDATE
   vault/preferences/README.md:12 Tech Stack.md -> tech-stack.md
 
 FRONTMATTER
-  preserve id: abc...
+  new id: uuid5 of the new path (rename-note re-derives it)
   add tag: tech-stack if missing
 
 VALIDATION

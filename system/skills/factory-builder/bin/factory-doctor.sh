@@ -30,13 +30,15 @@ print(d['releases'] or '')
 print(d['test'])
 print('yes' if d['distribution'] else '')
 print(d['profile'])
+print('yes' if d.get('deliverables') else '')
 PY
 )
 PROJECT=${VALUES[0]:-}
-DEV=${VALUES[1]:-}; NEXT=${VALUES[2]:-}; LIVE=${VALUES[3]:-}; RELEASES=${VALUES[4]:-}; TEST_CMD=${VALUES[5]:-}; DISTRIBUTION=${VALUES[6]:-}; PROFILE=${VALUES[7]:-}
+DEV=${VALUES[1]:-}; NEXT=${VALUES[2]:-}; LIVE=${VALUES[3]:-}; RELEASES=${VALUES[4]:-}; TEST_CMD=${VALUES[5]:-}; DISTRIBUTION=${VALUES[6]:-}; PROFILE=${VALUES[7]:-}; DELIVERABLES=${VALUES[8]:-}
 errors=0; warnings=0
 fail(){ echo "FAIL $*"; errors=$((errors+1)); }
 note(){ echo "NOTE $*"; warnings=$((warnings+1)); }
+warn(){ echo "WARN $*"; warnings=$((warnings+1)); }
 check_dir(){ [ -d "$1" ] || fail "missing directory: $2 ($1)"; }
 check_file(){ [ -f "$1" ] || fail "missing file: $2 ($1)"; }
 
@@ -99,8 +101,14 @@ PY
 fi
 if [ "$PROFILE" = standard ]; then
   [ -n "$TEST_CMD" ] || note "factory.json has no commands.test; automated test gate is not configured"
-  [ -n "$DISTRIBUTION" ] || note "factory.json has no distribution block; how a user installs, updates and removes the tool is not written down"
+  # A deliverables block also says how the tool ships, item by item.
+  [ -n "$DISTRIBUTION" ] || [ -n "$DELIVERABLES" ] || note "factory.json has no distribution block; how a user installs, updates and removes the tool is not written down"
 fi
+# What ships, where and from which lane (deliverables), the private-origin
+# backup and lane drift. NOTE here is an owner's recorded choice: shown, not counted.
+while IFS= read -r _line; do
+  case "$_line" in FAIL\ *) fail "${_line#FAIL }" ;; WARN\ *) warn "${_line#WARN }" ;; NOTE\ *) echo "$_line" ;; esac
+done < <(python3 "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/factory-health.py" "$FACTORY" 2>&1 || true)
 # A succeeded factory lives in its successor's legacy directory. Refuse a
 # successor whose lanes still depend on the predecessor's repository, or
 # archiving the predecessor would strand the successor's history.

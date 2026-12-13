@@ -1,7 +1,7 @@
 ---
 id: hallmark
 name: Hallmark (anti-AI-slop design skill)
-version: 0.1.0
+version: 0.1.2
 author: nutlope
 kind: vendored
 upstream_version: v1.1.0

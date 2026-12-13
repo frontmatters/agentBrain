@@ -33,10 +33,10 @@ The install script:
 ```
 # Allowed author emails for this repo
 dev@example.com
-business@example.com  # uncomment if needed
+# business@example.com  (remove the leading # to allow)
 ```
 
-Empty lines and `# comments` are ignored. The file lives in the repo root, so collaborators inherit the whitelist on clone.
+Empty lines and `#` comments (whole-line or trailing) are ignored; an address after a leading `#` is not allowed. The file lives in the repo root, so collaborators inherit the whitelist on clone.
 
 ## Bypass
 

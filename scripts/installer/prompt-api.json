@@ -3,11 +3,13 @@
   "version": 1,
   "description": "Contract for the agentBrain interactive prompt layer (prompt-helper.sh). All first-party installer and onboarding questions must be expressible in this spec. A question = type + title + options + orientation (default/required) + view style.",
   "implementation": "scripts/installer/prompt-helper.sh",
+  "unattended": "AGENTBRAIN_ASSUME_YES=1: every prompt takes its own default at once (select/choose: the --default row, multi: the --default rows, confirm: --default, text: --default), logs 'unattended: <title> -> <answer>' on stderr and never reads, terminal or not. A --required text without a default returns 1.",
   "functions": {
     "select": "ab_prompt_select \u2014 single-choice enum",
+    "choose": "ab_prompt_choose \u2014 single-choice enum that returns the option's id, not its position",
     "multi": "ab_prompt_multi \u2014 checkbox list, one or more choices",
     "confirm": "ab_prompt_confirm \u2014 yes/no question",
-    "text": "ab_prompt_text \u2014 free-form input (planned, not yet implemented)"
+    "text": "ab_prompt_text \u2014 free-form input"
   },
   "types": {
     "select": {
@@ -24,6 +26,21 @@
         "0": "chosen",
         "1": "cancelled (Esc/Ctrl-C/EOF)",
         "2": "no rows or no TTY"
+      }
+    },
+    "choose": {
+      "flags": [
+        "--default <id> (the option the cursor starts on)"
+      ],
+      "args": [
+        "title",
+        "<id> <label>..."
+      ],
+      "result": "REPLY_ID = the chosen option's id, exit 0",
+      "exit_codes": {
+        "0": "chosen",
+        "1": "cancelled (Esc/Ctrl-C/EOF) or no TTY",
+        "2": "no options"
       }
     },
     "multi": {
@@ -64,8 +81,12 @@
       "args": [
         "title"
       ],
-      "result": "REPLY = entered line",
-      "status": "planned"
+      "result": "REPLY = entered line (the default on an empty line), exit 0",
+      "exit_codes": {
+        "0": "answered (or empty when not --required)",
+        "1": "no terminal to read from, or unattended --required without a default",
+        "2": "no title"
+      }
     }
   },
   "view_styles": {
@@ -100,7 +121,7 @@
   "env": {
     "AB_PROMPT_TTY": "tty device (default /dev/tty)",
     "AB_PROMPT_DEBUG": "when set: append key/decision trace to this file",
-    "AB_PROMPT_HELPER_STANDALONE": "set to 1 to run the helper as a CLI (select|multi|confirm); required because the helper is embedded into standalone installers",
+    "AB_PROMPT_HELPER_STANDALONE": "set to 1 to run the helper as a CLI (select|multi|confirm|text); required because the helper is embedded into standalone installers",
     "AB_PROMPT_LAYOUT": "global question layout: vertical (default) or inline"
   },
   "consumers": [
@@ -113,6 +134,6 @@
   ],
   "orientation_policy": {
     "configure-pi:install-pi": "yes (recommended, part of installer step 3)",
-    "configure-pi:install-opensrc": "yes"
+    "configure-pi:install-opensrc": "no (optional; the question says what opensrc is)"
   }
 }

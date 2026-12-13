@@ -16,11 +16,14 @@
 #   interactive (default) — asks; needs a TTY.
 #   AB_WIZARD_DEFAULTS=1  — take every default silently (tests / --defaults express).
 #   AB_WIZARD_PLAIN=1     — force plain numbered input (no raw-key checkboxes).
+#   AB_WIZARD_TTY=<path>  — where answers are read from (default /dev/tty; tests).
 set -euo pipefail
 VAULT="${VAULT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+AB_WIZARD_TTY="${AB_WIZARD_TTY:-/dev/tty}"
+export AB_WIZARD_TTY
 # Interactive needs a controlling terminal — stdin-as-tty OR a readable
 # /dev/tty (the curl | bash case: stdin is the pipe, the terminal still exists).
-if [ "${AB_WIZARD_DEFAULTS:-}" != "1" ] && [ ! -t 0 ] && ! ( : < /dev/tty ) 2>/dev/null; then
+if [ "${AB_WIZARD_DEFAULTS:-}" != "1" ] && [ ! -t 0 ] && ! ( : < "$AB_WIZARD_TTY" ) 2>/dev/null; then
 	echo "onboard-wizard: no TTY — run interactively or set AB_WIZARD_DEFAULTS=1" >&2
 	exit 2
 fi
@@ -46,7 +49,7 @@ DIM, GRN, CYA, RST = "\033[2m", "\033[32m", "\033[36m", "\033[0m"
 TTY = None
 if not DEFAULTS:
     try:
-        TTY = open("/dev/tty")
+        TTY = open(os.environ.get("AB_WIZARD_TTY") or "/dev/tty")
     except OSError:
         print("onboard-wizard: no controlling terminal — taking every default.", file=sys.stderr)
         DEFAULTS = True
@@ -75,6 +78,8 @@ def _default_idx(opts, detected):
 
 PROMPT_HELPER = os.path.join(VAULT, "scripts", "installer", "prompt-helper.sh")
 
+# default: what prompt-helper's --default takes, as a string. For select that
+# is the ONE-based row; the answer printed back is the ZERO-based index.
 def shared_prompt(mode, question, opts, default="1"):
     if DEFAULTS or not TTY or os.environ.get("AB_WIZARD_PLAIN") == "1":
         return None
@@ -85,7 +90,7 @@ def shared_prompt(mode, question, opts, default="1"):
         rows = [o["value"] + (f" \u2014 {o['desc']}" if o.get("desc") else "") for o in opts]
         cmd = ["bash", PROMPT_HELPER, mode]
         if default:
-            cmd += ["--default", default]
+            cmd += ["--default", str(default)]
         cmd += [question] + rows
         result = subprocess.run(
             cmd, stdin=TTY, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -133,7 +138,7 @@ def _available(opts):
 def ask_choice(name, field, question, detected=None):
     opts = _available(field["options"])
     di = _default_idx(opts, detected)
-    shared = shared_prompt("select", question, opts, di)
+    shared = shared_prompt("select", question, opts, str(di + 1))
     if shared is not None and shared.isdigit() and 0 <= int(shared) < len(opts):
         pick = int(shared)
         print(f"   {GRN}\u2192 {opts[pick]['value']}{RST}")
@@ -283,9 +288,9 @@ def detect_locale_language():
 
 def detect_editor():
     # Detection lives in scripts/lib/editors.sh and is handed in as
-    # AB_DETECTED_EDITOR. This used to repeat the PATH and app-bundle probes
-    # here, and the two drifted: the copy here missed the macOS case where an
-    # editor ships its CLI inside the bundle without linking it into PATH.
+    # AB_DETECTED_EDITOR. A second copy of the PATH and app-bundle probes here
+    # would drift, e.g. miss the macOS case where an editor ships its CLI
+    # inside the bundle without linking it into PATH.
     # $EDITOR stays here because it is this process's environment, not a
     # property of the machine.
     handed = os.environ.get("AB_DETECTED_EDITOR", "").strip()
@@ -500,7 +505,7 @@ else:
 answers.setdefault("artifactLanguage", "english-artifacts")
 git_name, git_email = sh("git config user.name"), sh("git config user.email")
 
-# derived locale (never asked — G6)
+# derived locale (never asked: it follows the language answer)
 sup = C.get("locales", {}).get("supported", ["en", "nl"])
 loc = {"English": "en", "Nederlands": "nl"}.get(answers.get("language", "English"), "en")
 answers["_locale"] = loc

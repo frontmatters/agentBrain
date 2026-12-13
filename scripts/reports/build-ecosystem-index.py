@@ -13,8 +13,8 @@ import json, os, pathlib, html as _html
 
 def _find_root(start):
     # Walk up from this script to the checkout that holds system/ and vault/.
-    # A fixed depth broke when the script moved into scripts/reports/; this
-    # stays relative to the script and survives moves of script or checkout.
+    # A fixed depth breaks when the script moves; this stays relative to the
+    # script and survives moves of script or checkout.
     for p in (start, *start.parents):
         if (p / "system").is_dir() and (p / "vault").exists():
             return p
@@ -48,7 +48,6 @@ DATA = ECO / "projects.json"
 OUT = ECO / "index.html"
 
 items = json.loads(DATA.read_text()) if DATA.exists() else []
-# An absent path is not evidence that a project lives at a particular location.
 n_active = sum(1 for it in items if it.get("active"))
 domains = sorted({it.get("domain", "other") for it in items})
 

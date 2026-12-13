@@ -38,11 +38,21 @@ for raw in paths:
     if not raw:
         continue
     name = os.fsdecode(raw)
-    if Path(name).suffix.lower() not in ('.sh', '.ts', '.js', '.py'):
-        continue
     path = root / name
     if not path.is_file() or path.is_symlink():
         continue
+    if Path(name).suffix.lower() not in ('.sh', '.ts', '.js', '.py'):
+        # Extensionless scripts (git hooks, bin/ tools) count when a shebang
+        # names a shell or one of the languages above.
+        if Path(name).suffix:
+            continue
+        try:
+            with open(path, 'rb') as fh:
+                first = fh.readline(200)
+        except OSError:
+            continue
+        if not re.match(rb'#!.*\b(?:ba|z|k|da)?sh\b|#!.*\b(?:node|python3?)\b', first):
+            continue
     scanned += 1
     try:
         lines = path.read_text(encoding='utf-8').splitlines()

@@ -23,8 +23,23 @@
 # the root it was handed looks the same and is not: the library is code and
 # belongs to the script, the root is data and may be a directory that holds a
 # vault and nothing else.
+# _vault_of_worktree <root>: the vault/ of the main checkout when <root> is a
+# linked worktree (.git is a file: gitdir: <common>/worktrees/<name>), read
+# without running git. Fails when <root> is no worktree or that vault is absent.
+_vault_of_worktree() {
+	local gitdir common
+	[ -f "$1/.git" ] || return 1
+	gitdir="$(sed -n 's/^gitdir: //p' "$1/.git")"; [ -n "$gitdir" ] || return 1
+	case "$gitdir" in /*) ;; *) gitdir="$1/$gitdir" ;; esac
+	[ -f "$gitdir/commondir" ] || return 1
+	common="$(cat "$gitdir/commondir")"; case "$common" in /*) ;; *) common="$gitdir/$common" ;; esac
+	common="$(cd -P "$common" 2>/dev/null && pwd -P)" || return 1
+	[ -e "$(dirname "$common")/vault" ] || return 1
+	printf '%s' "$(dirname "$common")/vault"
+}
+
 vault_dir() {
-	local root
+	local root main
 	root="${1:-${AGENTBRAIN_DIR:-$(cd -P "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)}}"
 	# AGENTBRAIN_VAULT is the name the installer documents and the one a user
 	# sets by hand (`--vault=PATH / AGENTBRAIN_VAULT=PATH`). It was read only by
@@ -35,6 +50,9 @@ vault_dir() {
 	elif [ -n "${AGENTBRAIN_VAULT_DIR:-}" ]; then printf '%s' "$AGENTBRAIN_VAULT_DIR"
 	elif [ -n "${AGENTBRAIN_LOCAL_DIR:-}" ]; then printf '%s' "$AGENTBRAIN_LOCAL_DIR"
 	elif [ -e "$root/vault" ]; then printf '%s' "$root/vault"
+	# A linked git worktree (.git is a file) has no vault/ of its own; the git
+	# working rules send every session into one, so it borrows its main checkout's.
+	elif main="$(_vault_of_worktree "$root")"; then printf '%s' "$main"
 	else printf '%s' "$root/local"   # an install from before the vault/ rename
 	fi
 }

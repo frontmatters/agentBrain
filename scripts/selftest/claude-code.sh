@@ -6,15 +6,15 @@
 detect_claude_code() {
 	# Claude Code stores its config in ~/.claude. Treat the dir as the marker — the
 	# CLI is not always on $PATH (it might run inside an IDE wrapper).
-	[[ -d "${AGENTBRAIN_HOME:-$HOME}/.claude" ]] || command -v claude &>/dev/null
+	[[ -d "$(claude_config_dir)" ]] || command -v claude &>/dev/null
 }
 
 run_claude_code() {
-	local SETTINGS="${AGENTBRAIN_HOME:-$HOME}/.claude/settings.json"
+	local SETTINGS; SETTINGS="$(claude_settings_file)"
 
 	# ── session-journal addon ──
 	hdr "$(t selftest.section.session_journal)"
-	local SJ="$BRAIN_ROOT/system/addons/session-journal"
+	local SJ; SJ="$(addon_dir session-journal)"
 	local f
 	for f in journal-update.sh claude-stop-hook.sh claude-autosave-hook.sh \
 	         journal-show.sh journal-save.sh journal-archive.sh \
@@ -40,7 +40,7 @@ run_claude_code() {
 	else
 		nok "$(t selftest.sj.autosave_not_registered)"
 	fi
-	if [[ -f "${AGENTBRAIN_HOME:-$HOME}/.claude/commands/journal.md" ]]; then
+	if [[ -f "$(claude_commands_dir)/journal.md" ]]; then
 		ok "$(t selftest.sj.slash_present)"
 	else
 		nok "$(t selftest.sj.slash_missing)"
@@ -63,7 +63,7 @@ run_claude_code() {
 
 	# ── claude-memory-redirect addon ──
 	hdr "$(t selftest.section.memory_redirect)"
-	local CMR="$BRAIN_ROOT/system/addons/claude-memory-redirect"
+	local CMR; CMR="$(addon_dir claude-memory-redirect)"
 	for f in claude-memory-migrate.sh claude-memory-symlink.sh claude-memory-sync-hook.sh \
 	         slug.sh config.default.json install.sh manifest.md README.md; do
 		if [[ -f "$CMR/$f" ]]; then ok "$f $(t generic.present)"; else nok "$f $(t generic.missing)"; fi
@@ -82,13 +82,13 @@ print(json.load(open('$BRAIN_ROOT/vault/memories/claude-redirect-config.json')).
 	else
 		nok "$(t selftest.cmr.config_missing)"
 	fi
-	if grep -q "Memory — alleen via agentBrain\|Memory — agentBrain only" "${AGENTBRAIN_HOME:-$HOME}/.claude/CLAUDE.md" 2>/dev/null; then
+	if grep -q "Memory — alleen via agentBrain\|Memory — agentBrain only" "$(claude_rules_file)" 2>/dev/null; then
 		ok "$(t selftest.cmr.claudemd_present)"
 	else
 		nok "$(t selftest.cmr.claudemd_missing)"
 	fi
 
-	local projects_root="${AGENTBRAIN_HOME:-$HOME}/.claude/projects"
+	local projects_root; projects_root="$(claude_projects_dir)"
 	local pwd_encoded; pwd_encoded="$(printf '%s' "$PWD" | tr '/_ ' '---')"
 	local cur_proj="$projects_root/$pwd_encoded"
 

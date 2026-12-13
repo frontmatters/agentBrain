@@ -14,6 +14,9 @@ and this addon adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Security
+- The session goes into the prompt fenced as untrusted text, a learning that carries a secret value is not written, each learning says `trust: unreviewed`, and the PreCompact hook declines a cloud endpoint instead of only logging the data exit (OWASP LLM01, LLM02, ASI06).
+
 ## [0.1.3] - 2026-09-07
 
 ### Fixed

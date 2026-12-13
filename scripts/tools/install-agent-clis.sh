@@ -310,7 +310,7 @@ echo "agentBrain connects to whatever you have; this is a convenience. agentBrai
 echo "(deepest integrations today). Space marks a row: a missing agent → install, an installed"
 echo -e "one → ${RED}uninstall${NC} (struck through)."
 echo
-echo "↑/↓ or number move · Space/number toggle · a = all · Enter = apply · q = cancel"
+echo "↑/↓ or number move · Space/number toggle · a = all missing · Enter = apply · q = cancel"
 echo
 
 # Redraw only our own block, in place — exactly like the shared prompt helper.
@@ -359,7 +359,7 @@ render() {
 	done
 	printf '\033[2K\n'
 	printf '\033[2K%d to install/update · %d to uninstall\n' "$ins" "$uns"
-	printf '\033[2K↑/↓ move · 1-%d toggle · Space mark · a = mark all · Enter = apply · q = cancel\n' "$N"
+	printf '\033[2K↑/↓ move · 1-%d toggle · Space mark · a = mark all missing · Enter = apply · q = cancel\n' "$N"
 	CLI_LIST_LINES=$((N + 3))
 }
 
@@ -381,7 +381,8 @@ while true; do
 			cursor=$((key - 1))
 			MARK[cursor]=$((1 - MARK[cursor]))
 		fi ;;
-	a | A) for ((i = 0; i < N; i++)); do MARK[i]=1; done ;;
+	# Marks the missing rows only: a shortcut never uninstalls anything.
+	a | A) for ((i = 0; i < N; i++)); do [ "${INSTALLED[i]}" -eq 1 ] || MARK[i]=1; done ;;
 	q | Q | ESC | CTRL_C)
 		ab_prompt_cleanup
 		echo ""
@@ -395,6 +396,26 @@ done
 # Apply: install missing marked agents, uninstall installed marked ones.
 todo=()
 for ((i = 0; i < N; i++)); do [ "${MARK[i]}" -eq 1 ] && todo+=("$i"); done
+# Uninstalling is only for rows the user marked one by one, and only after one
+# question that lists them all (default no). On no, the installs still go ahead.
+remove=()
+for i in "${todo[@]}"; do
+	IFS='|' read -r id name _ _ <<<"${AGENTS[$i]}"
+	[ "${INSTALLED[i]}" -eq 1 ] && [ "$id" != "abh" ] && remove+=("$i")
+done
+if [ "${#remove[@]}" -gt 0 ]; then
+	echo ""
+	echo -e "${RED}Marked for uninstall:${NC}"
+	for i in "${remove[@]}"; do IFS='|' read -r _ name _ _ <<<"${AGENTS[$i]}"; echo "  - $name"; done
+	if ! ab_prompt_confirm --default no "Uninstall these ${#remove[@]}?"; then
+		keep=()
+		for i in "${todo[@]}"; do
+			case " ${remove[*]} " in *" $i "*) ;; *) keep+=("$i") ;; esac
+		done
+		todo=("${keep[@]+"${keep[@]}"}")
+		echo "  Nothing uninstalled."
+	fi
+fi
 if [ "${#todo[@]}" -eq 0 ]; then
 	echo ""
 	echo "Nothing marked — no changes."
@@ -459,10 +480,13 @@ for i in "${todo[@]}"; do
 	if [ "$is_npm_install" -eq 1 ] && ! command -v npm >/dev/null 2>&1; then
 		if [ "${NODE_OFFERED:-0}" -eq 0 ]; then
 			NODE_OFFERED=1
-			echo -e "  ${YELLOW}!${NC} npm not found — ${name} needs Node."
-			if ab_prompt_confirm --default yes "Install nvm-managed Node LTS now?"; then _ans="Y"; else _ans="n"; fi
+			_nvm_cmd='curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash'
+			echo -e "  ${YELLOW}!${NC} npm not found — ${name} needs Node. nvm-managed Node LTS installs with:"
+			echo "    $_nvm_cmd"
+			echo "    nvm install --lts"
+			if ab_prompt_confirm --default yes "Run these now?"; then _ans="Y"; else _ans="n"; fi
 			if [[ ! ${_ans:-Y} =~ ^[Nn] ]]; then
-				curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash || true
+				eval "$_nvm_cmd" || true
 				export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 				if [ -s "$NVM_DIR/nvm.sh" ]; then
 					set +u

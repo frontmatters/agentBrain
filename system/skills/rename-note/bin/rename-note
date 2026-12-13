@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# rename-note — rename a vault note and every wiki-link to it, or change nothing.
+#
+# Usage:
+#   rename-note <old> <new> [--dry-run] [--commit] [--keep-name]
+#   rename-note --normalize [<vault-dir>] [--apply] [--commit]
+#
+#   <old>        vault-relative path of the note (a leading vault/ and .md are optional)
+#   <new>        a new name (same folder) or a vault-relative path; normalised to
+#                lowercase kebab-case unless --keep-name
+#   --dry-run    print the plan, change nothing
+#   --commit     commit the rename in every repository it touched (the vault and
+#                any sealed space), with only the files it changed
+#   --normalize  list notes whose name is not lowercase kebab-case, with the
+#                proposed name; --apply renames them one by one, each checked
+#
+# See system/skills/rename-note/SKILL.md for what is checked and why.
+set -euo pipefail
+
+HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+ROOT="$(cd -P "$HERE/../../../.." && pwd -P)"
+case "${1:-}" in -h | --help) sed -n '3,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+# shellcheck source=scripts/lib/vault.sh
+. "$ROOT/scripts/lib/vault.sh"
+# Physical path: the vault is often a symlink, and paths are compared as strings.
+VAULT="$(cd -P "$VAULT_DIR" && pwd -P)"
+# Agents point at notes by path in their own instruction files and memory indexes,
+# outside the vault. Those are reported (never rewritten): handed over as --also.
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$ROOT/scripts/lib/agent-dirs.sh"
+also=()
+for f in "$(claude_rules_file)" "$(gemini_rules_file)" "$(copilot_instructions_file)" \
+	"$(pi_agent_dir)/AGENTS.md" "$(codex_dir)/AGENTS.md" "$(claude_projects_dir)"/*/memory/MEMORY.md; do
+	[ -f "$f" ] && also+=(--also "$f")
+done
+exec python3 -I "$HERE/rename_note.py" --root "$ROOT" --vault "$VAULT" ${also[@]+"${also[@]}"} "$@"

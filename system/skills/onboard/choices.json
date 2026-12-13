@@ -1,5 +1,5 @@
 {
-  "$comment": "Canonical fixed-choice sets for /onboard intake (G5). Every option is {value, desc} — the desc IS shown to the user (self-explaining options). The language question is asked in English (askedIn) with each desc in that option's own language; artifactLanguage replaces the old unclear 'Mixed'. locales.supported must equal the scripts/lib/_strings.sh normalize case (G6).",
+  "$comment": "Canonical fixed-choice sets for /onboard intake. Every option is {value, desc} — the desc IS shown to the user (self-explaining options). The language question is asked in English (askedIn) with each desc in that option's own language; artifactLanguage says which language written artifacts use. locales.supported must equal the scripts/lib/_strings.sh normalize case.",
   "fields": {
     "language": {
       "type": "choice",

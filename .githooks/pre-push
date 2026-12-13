@@ -13,6 +13,10 @@
 # the doctor runs (a concurrent commit or edit). A detached worktree of the pushed sha is exactly
 # the push, and nothing else touches it. The vault link and brain.json are
 # not tracked; they are put in place so the checks that read the vault work.
+# NOTE: with --fast no longer running check-skill-links and check-installed-pointers
+# (they validate this machine's installed config, see doctor.sh), the vault link and
+# brain.json copy below are partly redundant for the fast path. The full doctor
+# (PUSH_FULL_DOCTOR=1) and the remaining vault-reading checks still use them: kept.
 #
 # Skip-escape: PUSH_SKIP_DOCTOR=1 git push … (use sparingly).
 set -euo pipefail
@@ -77,8 +81,9 @@ trap cleanup EXIT
 wt="$(mktemp -d -t agentbrain-prepush.XXXXXX)"
 if wt_err="$(git worktree add --detach -q "$wt" "$push_sha" 2>&1)"; then
   # Untracked state the checks need: the vault link and the machine's brain.json.
-  if [[ -L vault ]]; then ln -s "$(readlink vault)" "$wt/vault"; fi
-  [[ -f brain.json ]] && cp brain.json "$wt/brain.json"
+  # post-checkout may have linked both already; replace a link, never write through it.
+  if [[ -L vault ]]; then ln -sfn "$(readlink vault)" "$wt/vault"; fi
+  [[ -f brain.json ]] && { rm -f "$wt/brain.json"; cp brain.json "$wt/brain.json"; }
   run_dir="$wt"
   echo "pre-push: validating $(git rev-parse --short "$push_sha") in a detached worktree" >&2
 else

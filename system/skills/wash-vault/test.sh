@@ -4,9 +4,9 @@
 # Picked up automatically by scripts/checks/check-skill-tests.sh (opt-in
 # convention: a skill MAY ship test.sh at its root), so doctor runs it.
 #
-# wash-vault is the only tool that MUTATES the knowledge base, and every case
-# below is a failure it actually produced or hid at some point. It runs against
-# a throwaway fixture brain via BRAIN_DIR, never against the real vault.
+# wash-vault is the only tool that MUTATES the knowledge base, so every case below
+# pins a way it could damage or misreport the vault. It runs against a throwaway
+# fixture brain via BRAIN_DIR, never against the real vault.
 
 set -uo pipefail
 
@@ -15,7 +15,7 @@ WASH="$SKILL_DIR/bin/wash-vault"
 REAL_ROOT="$(cd -P "$SKILL_DIR/../../.." && pwd -P)"
 
 FIXTURE="$(mktemp -d "${TMPDIR:-/tmp}/wash-vault-test.XXXXXX")"
-# A fixture brain has the layout setup makes: vault/ is the directory, local/ the alias.
+# A fixture brain: vault/ is the directory, plus the local/ alias an older install carries.
 mkdir -p "$FIXTURE/vault" && ln -sfn vault "$FIXTURE/local"
 trap 'rm -rf "$FIXTURE"' EXIT
 
@@ -41,8 +41,7 @@ cp "$REAL_ROOT/scripts/lib/exempt-schema-paths.txt" "$FIXTURE/scripts/lib/"
 # the ids this test computes match production exactly.
 #
 # It is machine data, generated at install and never tracked, so a release
-# payload has none and the unconditional copy failed there: six assertions down,
-# in a test that ran nowhere until the skill-test discovery check existed. The
+# payload has none and an unconditional copy would fail there. The
 # invariant being measured is that wash-vault and uuid5-gen.sh agree on an id,
 # not which namespace they agree under, so a fixed fixture namespace tests the
 # same thing wherever the payload came from.
@@ -92,9 +91,8 @@ check "wrong id is replaced" \
     "id: $(want_id learnings/wrong.md)"
 
 # --- 3. an EMPTY id is filled in place, never appended -----------------------
-# Regression: the empty value did not match the id regex, so the tool took the
-# "missing id" path and appended a second `id:` key, leaving invalid YAML that
-# the detector then accepted.
+# An empty value must not take the "missing id" path: that would append a second
+# `id:` key and leave invalid YAML.
 note "learnings/empty.md" "id:"
 "$WASH" --fix --scope learnings/empty.md >/dev/null 2>&1
 check "empty id yields exactly one id key" \
@@ -110,19 +108,17 @@ check "missing id is inserted" \
     "$(grep -c '^id:' "$FIXTURE/vault/learnings/missing.md")" "1"
 
 # --- 5. exempt paths are never touched ---------------------------------------
-# Regression: the fixer kept its own hand-copied exempt list, which had drifted
-# from the detector's. It would have rewritten benchmark fixtures that carry
-# deliberate placeholder ids.
-note "addons/demo/runs/fixture.md" "id: deliberate-placeholder-id"
+# The fixer reads the detector's exempt list, so fixtures that carry deliberate
+# placeholder ids are never rewritten.
+note "skills/demo/references/fixture.md" "id: deliberate-placeholder-id"
 "$WASH" --fix >/dev/null 2>&1
 check "exempt path keeps its placeholder id" \
-    "$(grep '^id:' "$FIXTURE/vault/addons/demo/runs/fixture.md")" \
+    "$(grep '^id:' "$FIXTURE/vault/skills/demo/references/fixture.md")" \
     "id: deliberate-placeholder-id"
 
 # --- 6. --scope accepts a single file, from any working directory ------------
-# Regression: scopes were resolved against the caller's cwd rather than local/,
-# and os.walk() yields nothing for a file, so a file scope examined zero files
-# and still reported success.
+# A scope resolves against the vault, not the caller's working directory, and a
+# single file is examined itself (os.walk() yields nothing for a file).
 note "learnings/scoped.md" "id: 00000000-0000-0000-0000-000000000000"
 out="$(cd / && "$WASH" --scope learnings/scoped.md 2>&1)"
 case "$out" in
@@ -136,8 +132,8 @@ case "$out" in
 esac
 
 # --- 7. a scope matching nothing is an error, not a clean bill ---------------
-# Regression: zero files examined printed the same success line as a clean
-# vault. Never report a verdict without the denominator it covers.
+# Zero files examined is not a clean vault: never report a verdict without the
+# denominator it covers.
 out="$("$WASH" --scope does/not/exist 2>&1)"; rc=$?
 check "empty scope exits non-zero" "$([ $rc -ne 0 ] && echo yes || echo no)" "yes"
 case "$out" in
@@ -150,6 +146,19 @@ mv "$FIXTURE/scripts/lib/exempt-schema-paths.txt" "$FIXTURE/exempt.bak"
 "$WASH" >/dev/null 2>&1; rc=$?
 check "a missing exempt list fails loudly" "$([ $rc -ne 0 ] && echo yes || echo no)" "yes"
 mv "$FIXTURE/exempt.bak" "$FIXTURE/scripts/lib/exempt-schema-paths.txt"
+
+# --- 9. a vault adds its own exemptions in config/exempt-schema-paths.txt ---
+mkdir -p "$FIXTURE/vault/config"
+printf '# private add-on data\nlocal/teamdata/*\nlocal/teamdata/**/*\n' \
+    > "$FIXTURE/vault/config/exempt-schema-paths.txt"
+note "teamdata/thread.md" "id: thread-own-id"
+"$WASH" --fix >/dev/null 2>&1
+check "a vault-listed path keeps its own id" \
+    "$(grep '^id:' "$FIXTURE/vault/teamdata/thread.md")" "id: thread-own-id"
+mv "$FIXTURE/vault/config/exempt-schema-paths.txt" "$FIXTURE/vault-exempt.bak"
+"$WASH" --fix >/dev/null 2>&1
+check "without the vault list the same path is washed" \
+    "$(grep -c '^id: thread-own-id' "$FIXTURE/vault/teamdata/thread.md")" "0"
 
 echo "wash-vault: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

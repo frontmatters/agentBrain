@@ -5,15 +5,19 @@
 # checks Pi API compatibility, and verifies credentials.
 # Idempotent — safe to re-run after Pi updates.
 #
-# Called by: scripts/installer/bootstrap/macos.sh
+# Called by: scripts/setup/setup.sh, when Pi is installed.
 # Can also be run standalone to reconfigure Pi after an update.
 
 set -euo pipefail
 
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)/installer/prompt-helper.sh"
+# shellcheck source=scripts/lib/addons-path.sh
+. "$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)/lib/addons-path.sh"
 
 AGENTBRAIN_DIR="${AGENTBRAIN_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)/lib/agent-dirs.sh"
 # Route Pi's symlinks through the active-brain alias when it exists, so a future
 # `brain use dev|live` flips them via one link. Fall back to the checkout.
 BRAIN_ALIAS="${BRAIN_ALIAS:-${AGENTBRAIN_HOME:-$HOME}/agentBrain}"
@@ -21,13 +25,12 @@ PI_SRC="$AGENTBRAIN_DIR"
 # Only a symlink is an active-brain alias. A plain directory at ~/agentBrain
 # may be stale user data and must never shadow the canonical checkout.
 [ -L "$BRAIN_ALIAS" ] && [ -e "$BRAIN_ALIAS" ] && PI_SRC="$BRAIN_ALIAS"
-PI_CONFIG_DIR="${PI_CONFIG_DIR:-${AGENTBRAIN_HOME:-$HOME}/.pi/agent}"
+PI_CONFIG_DIR="$(pi_agent_dir)"
 PI_CONFIG_SOURCE="${PI_CONFIG_SOURCE:-$PI_SRC/system/pi-config}"
 
-# Optional secrets-helper (legacy opt-in): set SECRETS_HELPER_REPO to install it
-# during Pi setup. The install logic now lives in the agent-agnostic add-on
-# (system/addons/secrets-helper); this only delegates to it. Canonical standalone
-# install: bash scripts/addons.sh install secrets-helper
+# Optional secrets-helper: set SECRETS_HELPER_REPO to install it during Pi setup.
+# The install logic belongs to the secrets-helper registry add-on; this only
+# delegates to it. Standalone install: bash scripts/addons.sh install secrets-helper
 SECRETS_HELPER_REPO="${SECRETS_HELPER_REPO:-}"
 SECRETS_HELPER_DIR="${SECRETS_HELPER_DIR:-$HOME/Developer/secrets-helper}"
 SECRETS_HELPER_RUN_SETUP="${SECRETS_HELPER_RUN_SETUP:-auto}"
@@ -43,7 +46,7 @@ NC='\033[0m'
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/skills.sh"
 
 # Load user-scoped tool paths (nvm/brew/bun) via the shared lib — it guards the
-# set -u hazards inside nvm.sh; a bare `nvm use` here died on an unbound variable.
+# set -u hazards inside nvm.sh, which a bare `nvm use` here would trip over.
 # shellcheck disable=SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/_toolpaths.sh"
 
@@ -52,13 +55,13 @@ warn() { printf '\n%bWARN%b: %s\n' "${YELLOW}" "${NC}" "$*" >&2; }
 ok() { printf '%b✓%b  %s\n' "${GREEN}" "${NC}" "$*"; }
 
 # Same prompt policy as install-prerequisites.sh (_proceed_install): install only
-# with AGENTBRAIN_ASSUME_YES=1 (setup.sh exports it after its own confirm) or an
-# interactive yes. A bare non-TTY run never installs software unasked.
+# with AGENTBRAIN_ASSUME_YES=1 or an interactive yes. A bare non-TTY run never
+# installs software unasked.
+# _proceed_install <what> [yes|no]: the default answer, yes unless given.
 _proceed_install() {
 	[ "${AGENTBRAIN_ASSUME_YES:-}" = "1" ] && return 0
 	if [ -t 0 ]; then
-		# Pi and opensrc are part of the installer's Step 3 — Enter installs.
-		ab_prompt_confirm --default yes "Install $1?" && return 0 || return 1
+		ab_prompt_confirm --default "${2:-yes}" "Install $1?" && return 0 || return 1
 	fi
 	return 1
 }
@@ -88,9 +91,16 @@ link_file() {
 ensure_pi() {
 	if command -v pi >/dev/null 2>&1; then
 		ok "Pi already installed"
-		return
+		return 0
 	fi
 
+	# npm runs on node: a node that is on PATH but cannot start (no libatomic.so.1 on a
+	# bare Linux image) would stop this script and the install with it. Skip Pi instead.
+	local node_err
+	if ! node_err="$(node -v 2>&1 >/dev/null)"; then
+		warn "Pi not installed: node does not start (${node_err%%$'\n'*}). Fix node (bash scripts/tools/install-prerequisites.sh), then: bash scripts/configure-pi.sh"
+		return 0
+	fi
 	if _proceed_install "Pi (npm install -g @earendil-works/pi-coding-agent)"; then
 		log "Installing Pi coding agent"
 		npm install -g @earendil-works/pi-coding-agent
@@ -101,22 +111,24 @@ ensure_pi() {
 }
 
 # ── opensrc ───────────────────────────────────────────────────────────────
-# TODO: move to scripts/addons.sh once the add-ons layer is implemented.
 
 ensure_opensrc() {
 	if command -v opensrc >/dev/null 2>&1; then
 		ok "opensrc already installed"
-		return
+		return 0
 	fi
 
 	if ! command -v bun >/dev/null 2>&1; then
 		warn "bun not found — skipping opensrc. Install bun first: https://bun.sh"
-		return
+		return 0
 	fi
 
 	# Version knob for reproducible installs; defaults to latest (non-blocking).
 	local opensrc_version="${AGENTBRAIN_OPENSRC_VERSION:-latest}"
-	if _proceed_install "opensrc (bun add -g opensrc@${opensrc_version})"; then
+	# Optional and not needed by agentBrain itself, so it says what it is and
+	# defaults to no.
+	echo "opensrc lets agents fetch the source code of a project's dependencies to read it."
+	if _proceed_install "opensrc (bun add -g opensrc@${opensrc_version})" no; then
 		log "Installing opensrc (dependency source-code access for agents)"
 		bun add -g "opensrc@${opensrc_version}"
 		ok "opensrc installed"
@@ -155,17 +167,16 @@ check_pi_api() {
 	local types_file="$pi_mods/@earendil-works/pi-coding-agent/dist/core/extensions/types.d.ts"
 	[[ -f "$types_file" ]] || {
 		warn "Pi types file not found at $types_file — skipping API check."
-		return
+		return 0
 	}
 
 	# Symbols the extensions actively call. Update when extensions change.
 	# Source: system/pi-config/extensions/extensions.md
 	local required_symbols=(
-		"getModel"            # extract-learnings.ts
-		"modelRegistry"       # extract-learnings.ts
-		"registerTool"        # agentbrain.ts, youtube-transcript.ts
+		"modelRegistry"       # goal.ts, extract-learnings-lib/extractor.ts
+		"registerTool"        # agentbrain.ts, youtube-transcript.ts, goal.ts
 		"registerCommand"     # multiple extensions
-		"registerProvider"    # glm.ts, ollama-cloud.ts
+		"registerProvider"    # glm.ts, ollama-cloud.ts, ollama-discovery.ts
 		"appendEntry"         # goal.ts
 		"sendMessage"         # goal.ts
 		"agent_settled"       # goal.ts
@@ -184,11 +195,10 @@ check_pi_api() {
 		ok "Pi API symbols: all present"
 	fi
 
-	# A changed symbol is a warning, not a reason to stop. This was the last
-	# statement in the function, so with a warning it returned 1 and `set -e`
-	# killed the whole run at the caller. Everything after this point -- the Pi
-	# config, the skills dir, the extension wiring -- is unrelated to it, so the
-	# machine was left unconfigured over a note about one symbol.
+	# A changed symbol is a warning, not a reason to stop: without this return
+	# the function would end on the warning's status and `set -e` would stop the
+	# caller. Everything after this point -- the Pi config, the skills dir, the
+	# extension wiring -- is unrelated to it.
 	return 0
 }
 
@@ -200,7 +210,7 @@ generate_extension_tsconfig() {
 
 	[[ -f "$template" ]] || {
 		warn "tsconfig.template.json not found — skipping tsconfig generation."
-		return
+		return 0
 	}
 
 	local pi_mods
@@ -208,7 +218,7 @@ generate_extension_tsconfig() {
 
 	if [[ -z "$pi_mods" ]]; then
 		warn "Cannot locate Pi node_modules — tsconfig.json not generated. Editor type-checking will be limited."
-		return
+		return 0
 	fi
 
 	# Dependencies (pi-ai, typebox) may be HOISTED to the global node_modules or
@@ -250,7 +260,7 @@ install_pi_config() {
 		fi
 
 		# Remove symlinks for entries in the ignore list
-		for ignored in "${ignored_entries[@]}"; do
+		for ignored in ${ignored_entries[@]+"${ignored_entries[@]}"}; do
 			local ignored_path="$PI_CONFIG_DIR/extensions/$ignored"
 			if [[ -L "$ignored_path" ]]; then
 				rm "$ignored_path"
@@ -258,12 +268,17 @@ install_pi_config() {
 			fi
 		done
 
-		# Remove stale brain-owned extension symlinks before linking the canonical set.
-		# This prevents an old extension (for example goal.ts) from surviving a release
-		# that no longer ships its private dependency tree.
+		# Remove stale brain-owned extension symlinks before linking the canonical set,
+		# so an extension a release no longer ships does not survive the update. A link
+		# is brain-owned when it points into a system/pi-config/extensions folder (this
+		# checkout or an earlier one); any other link is the user's and stays.
 		for ext_link in "$PI_CONFIG_DIR"/extensions/*.ts; do
 			[[ -L "$ext_link" ]] || continue
 			ext_name="$(basename "$ext_link")"
+			case "$(readlink "$ext_link")" in
+			*/system/pi-config/extensions/"$ext_name") ;;
+			*) continue ;;
+			esac
 			if [[ ! -e "$PI_CONFIG_SOURCE/extensions/$ext_name" ]]; then
 				rm -f "$ext_link"
 				echo "Removed stale extension: $ext_name"
@@ -276,7 +291,7 @@ install_pi_config() {
 			ext_name="$(basename "$ext_source")"
 
 			# Skip if this entry is in the ignore list
-			for ignored in "${ignored_entries[@]}"; do
+			for ignored in ${ignored_entries[@]+"${ignored_entries[@]}"}; do
 				[[ "$ext_name" == "$ignored" ]] && continue 2
 			done
 
@@ -418,37 +433,36 @@ PY
 # ── Extension validation ──────────────────────────────────────────────────────
 
 validate_extensions() {
-	command -v pi >/dev/null 2>&1 || return
+	command -v pi >/dev/null 2>&1 || return 0
 
-	# `--list-models` exits BEFORE extensions are evaluated, so the previous
-	# invocation reported "loads cleanly" for an extension importing a module
-	# that does not exist (verified with a deliberately broken extension). That
-	# false green is how a broken goal.ts reached two machines while this line
-	# kept printing a tick.
+	# `--list-models` exits BEFORE extensions are evaluated, so it reports
+	# "loads cleanly" for an extension importing a module that does not exist.
 	#
 	# `--print` does load them. It fails fast on a broken extension and keeps
 	# running on a healthy one, so the check is bounded and judged on the
 	# message, not the exit code: hitting the timeout means loading succeeded.
-	# One run loads every extension from settings; only when that reports a
-	# failure is it worth paying a timeout per extension to name the culprit.
+	# One run loads every extension from settings; a failure names the culprit
+	# in its own message.
 	local probe
 	# `|| true`: pi exits non-zero here (no provider in offline mode), and under
 	# set -e that failing pipeline would abort configure-pi silently, mid-run.
 	probe="$(perl -e 'alarm 25; exec @ARGV' -- pi --offline --print noop 2>&1 | head -40 || true)"
 	if ! printf '%s' "$probe" | grep -q "Failed to load extension"; then
 		ok "Extensions load cleanly"
-		return
+		return 0
 	fi
 
-	# The probe names the culprit itself. Looping per extension does not help
-	# and actively misleads: `pi -e <ext>` still loads everything from settings,
-	# so every run trips over the same broken extension and each iteration
-	# blamed whichever file it happened to be passing.
+	# The probe names the culprit itself. Do not loop per extension: `pi -e <ext>`
+	# still loads everything from settings, so every run trips over the same broken
+	# extension and the loop would blame whichever file it is passing.
 	printf '%s\n' "$probe" \
 		| grep -o 'Failed to load extension "[^"]*"' \
 		| sed 's/.*"\(.*\)"/\1/' | sort -u \
 		| while read -r bad; do warn "Extension failed to load: $(basename "$bad")"; done
-	printf '%s\n' "$probe" | grep -m1 "Cannot find module" | sed 's/^/         /'
+	# A failure of another kind (a syntax error) has no such line: grep finds
+	# nothing, and under pipefail that must not end configure-pi.
+	printf '%s\n' "$probe" | grep -m1 "Cannot find module" | sed 's/^/         /' || true
+	return 0
 }
 
 # ── Pi credentials ────────────────────────────────────────────────────────────
@@ -458,11 +472,11 @@ maybe_pi_keychain_setup() {
 		if [[ -f "$PI_CONFIG_DIR/auth.json" ]]; then
 			warn "Pi credentials are present in auth.json. secrets-helper uses macOS Keychain and is not available on this platform. Use the operating system's user secret store; do not paste API keys into shell commands."
 		fi
-		return
+		return 0
 	fi
 	if [[ -f "$HOME/Library/Keychains/pi-agent.keychain-db" ]]; then
 		ok "pi-agent keychain exists"
-		return
+		return 0
 	fi
 	if [[ -f "$PI_CONFIG_DIR/auth.json" ]]; then
 		warn "Pi credentials are present in auth.json, but no pi-agent keychain was detected. The optional secrets-helper can migrate supported credentials to macOS Keychain. Do not paste API keys into shell commands."
@@ -475,7 +489,7 @@ maybe_pi_keychain_setup() {
 # user has seen the risk. It remains opt-in and never runs on Linux/WSL.
 offer_secrets_helper() {
 	[[ "$(uname -s)" = "Darwin" ]] || return 0
-	local addon="$PI_SRC/system/addons/secrets-helper/install.sh"
+	local addon; addon="$(addon_dir secrets-helper)/install.sh"
 	[[ -x "$addon" ]] || return 0
 	local installed=0
 	[[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/secrets-helper/config.sh" ]] && installed=1
@@ -508,15 +522,14 @@ offer_secrets_helper() {
 }
 
 # ── Optional: secrets-helper (delegated to the add-on) ───────────────────────
-# secrets-helper is agent-agnostic, so the install logic lives in the add-on
-# (system/addons/secrets-helper/install.sh): brew-first, public git-clone
-# fallback, idempotent, macOS-guarded. This function only delegates, preserving
-# the legacy SECRETS_HELPER_REPO opt-in gate so Pi setup behaviour is unchanged.
+# secrets-helper is agent-agnostic, so the install logic belongs to its registry
+# add-on (its install.sh, found through addon_dir). This function only delegates,
+# and only when SECRETS_HELPER_REPO opts in.
 
 install_secrets_helper() {
 	[[ -n "$SECRETS_HELPER_REPO" ]] || return 0
 
-	local addon="$PI_SRC/system/addons/secrets-helper/install.sh"
+	local addon; addon="$(addon_dir secrets-helper)/install.sh"
 	if [[ ! -x "$addon" ]]; then
 		warn "secrets-helper add-on not found at $addon"
 		return 0
@@ -532,6 +545,9 @@ install_secrets_helper() {
 
 # ── main ─────────────────────────────────────────────────────────────────────
 
+# Every step returns 0 when it has nothing to do (Pi absent, no types, no
+# template): an early exit is `return 0`, never a bare `return` after a failed
+# test, which under set -e would stop main() and the install with it.
 main() {
 	echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 	echo "Configure Pi"
@@ -555,10 +571,8 @@ main() {
 # Run main only when executed directly; sourcing (e.g. from tests) loads the
 # helpers without performing an install.
 # An abort under `set -euo pipefail` leaves the machine half configured and says
-# nothing about where it stopped. setup.sh then prints one vague line and runs
-# the doctor, which reports the consequences far from the cause: a missing
-# ~/.pi/agent/skills is read as "skills dir missing" and as four failing park
-# symlinks, neither of which points at the step that actually died.
+# nothing about where it stopped; the doctor then reports the consequences (a
+# missing skills dir, broken skill links) far from the cause.
 #
 # So name the step and the line, and say what to re-run. Nothing is repaired
 # here: configure-pi.sh is idempotent, so the honest advice is to fix the cause

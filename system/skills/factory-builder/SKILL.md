@@ -1,6 +1,6 @@
 ---
 name: factory-builder
-version: 0.4.1
+version: 0.5.0
 description: >-
   Scaffold, audit and mature a standalone tool factory. Use when a tool needs
   dev/next/live lanes, R&D, releases, clean-install validation, promotion,
@@ -88,8 +88,9 @@ The registry and doctor support two explicit layouts through a shared normalizer
   are not imposed on it.
 
 An unknown profile fails closed. Both tools report the same normalized lane
-paths and archive root; profile selection does not change release or promotion
-scripts. Keep the actual station measurements in the factory's own board.
+paths and archive root, and test, promote and rollback read their lanes through
+the same normalizer. What a factory ships is a separate axis: see
+"Deliverables" below. Keep the actual station measurements in the factory's own board.
 
 ## Andon and obeya
 
@@ -103,6 +104,11 @@ Every factory keeps an **andon** and shows an **obeya**.
   is generated, never edited, from four sources read fresh: the measured
   stations (the lanes, or the JSON of the factory's own board), the andon, the
   factory's open backlog items by priority and rank, and the newest log entries.
+
+The backlog source is either a directory of notes with `project:`/`status:`
+frontmatter (`obeya.backlog`) or the per-project register beside it,
+`projects/<project>/backlog.md`, whose unchecked `- [ ]` lines are open items
+(`obeya.projectBacklog`); both are read.
 
 `factory-obeya.sh --init` creates the andon; `--write` regenerates the obeya.
 `factory-doctor.sh` notes a missing andon, stale cords and undated cords;
@@ -235,7 +241,50 @@ A mature factory also has:
 - clean-install tests with no private paths, secrets or symlinks;
 - explicit support/runtime matrix;
 - install, uninstall, update and health checks;
-- backlog and gaplog in agentBrain with evidence links.
+- backlog and gaplog in agentBrain (`vault/projects/<slug>/backlog.md`, `gaplog.md`)
+  with evidence links, never in a lane or the factory repository: a lane gets
+  published, and a register of open work does not belong in what ships.
+
+### One CI entry point
+
+Hosted CI (GitHub, Gitea) and the factory must judge a release the same way,
+or a release that is green at home turns red in public:
+
+- **One script in the repository runs CI** (`scripts/ci.sh`). In a source
+  checkout it runs the full gates; in a release, which leaves the test suites
+  out, it installs a copy into a throwaway home and runs what a user runs
+  (the user health check and `<tool> --version`).
+- **The workflow file only calls it** (`run: bash scripts/ci.sh`). No logic
+  in YAML, so the same check runs on a laptop.
+- **The factory's release check runs the archive's own `scripts/ci.sh`**
+  before it stamps the archive. What is green there is green on the host.
+- **Every path a shipped doc or workflow names is checked against the
+  archive**, not the checkout: a workflow that calls a script the release
+  leaves out fails on every push.
+
+## Release cadence before the first customer
+
+A product without customers does not need a public release per fix. Every
+public release costs a version number that can never be taken back (an app
+that checks for updates never sees a lower number as an update), so a run of
+fix releases leaves a version history with no reader.
+
+- Until the owner names a first customer or a milestone, work lands on `main`
+  and in the next lane, runs locally, and is pushed to the private origin as a
+  backup. That publishes nothing. `factory-doctor.sh` warns when that backup
+  is missing or behind (see "Lane health").
+- "Ready to release" then means: pushed, tests green, the change under
+  `[Unreleased]` in the CHANGELOG. It does not mean bumped or tagged.
+- A public release (version bump, tag, public release page, update feed) waits
+  for a milestone the owner names, and bundles everything since the last one.
+- When in doubt, prefer a release candidate or a next build over a new public
+  version.
+- Publish a release candidate only to users who chose a beta channel. A tool
+  that checks for updates needs two feeds (finals only, and finals plus
+  candidates), a setting that is off by default, and a version compare that
+  ranks `X.Y.Z-rc.N` below `X.Y.Z`. Without that, a candidate in the only feed
+  reaches everyone, and whoever took it never sees the final as newer. Until a
+  tool has a channel, its candidates stay in the next lane.
 
 ## Distribution: write down how a user gets the tool
 
@@ -255,8 +304,8 @@ Record that in `factory.json`:
 "commands": { "release": "...", "release_check": "..." }
 ```
 
-`factory-doctor.sh` notes a factory without it. These rules apply to every
-standalone tool:
+`factory-doctor.sh` notes a factory without it (or without `deliverables`,
+see below). These rules apply to every standalone tool:
 
 - **Release only what live is, on its tag.** The release script refuses unless live sits
   exactly on `vX.Y.Z` and equals next, so the gate tested what ships.
@@ -269,6 +318,95 @@ standalone tool:
 - **Uninstall never removes user data.** Say where that data lives and prove it survives.
 - **Whitelist what ships** (`files` in package.json, or an explicit tar list). An ignore
   list drifts; a whitelist fails loudly in the clean-install test.
+
+## Deliverables: what ships, where, and from which lane
+
+A profile and a deliverables block answer two different questions, so they
+are two separate axes:
+
+- **The profile** (`standard` or `composite`) says **where the lanes are**.
+- **`deliverables`** says **what the factory ships, where to, and from which
+  lane**. It is optional and works beside either profile.
+
+One factory can ship several things (an app from live, two sites from next);
+each is one item:
+
+```json
+"deliverables": [
+  { "id": "example-app", "kind": "app", "path": "native",
+    "channel": "app stores (not yet submitted)", "from": "live",
+    "release": "factory-release.sh" },
+  { "id": "example-site", "kind": "site", "path": "sites/example",
+    "channel": "static host project example", "from": "next",
+    "deploy": "host deploy <next>/sites/example",
+    "check": "python3 tools/check_live.py example" }
+]
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `id` | yes | Unique name of the deliverable. |
+| `kind` | no | `app`, `site`, `package` or `other`. |
+| `path` | yes | What ships, relative to the lane root. |
+| `channel` | no | Where it goes (a store, a host, a registry), as text. |
+| `from` | yes | The lane it ships from: `dev`, `next` or `live`. |
+| `release`, `deploy`, `check` | no | The commands, as text. |
+
+Keys starting with `//` are comments; any other unknown key is an error, so a
+typo fails instead of being ignored. The single `distribution` block stays
+valid: it is equivalent to one deliverable, written in prose. A factory with
+`deliverables` does not need it.
+
+`factory-doctor.sh` checks the block:
+
+- a schema error (missing or duplicate `id`, missing or absolute `path`, a
+  `from` that is not a lane, an unknown `kind` or key, a command that is not
+  text) **fails**;
+- a `path` that does not exist in the lane named by `from` **warns**;
+- a `deploy` command that names the dev lane while `from` is `next` or `live`
+  **warns**. This is a plain text heuristic: it looks for the dev lane's
+  absolute path, its `~` form, its directory name as a path segment, or the
+  words `--lane dev`, `lane dev` or `lanes.dev`. Write deploy commands with a
+  placeholder (`<next>/...`) or the lane they really use.
+
+## Lane health: backup and drift
+
+Two read-only checks in `factory-doctor.sh` keep the lanes honest. Neither
+fetches from the network. "The dev branch" is `devBranch` (composite
+`framework.devBranch`, or a top-level `devBranch`), else `main`, else
+`master`, else the branch the dev lane has checked out.
+
+- **Backup** (the Release cadence rule: work is pushed to the private origin
+  as a backup). The doctor warns when the dev lane repository has no `origin`
+  remote, and when the dev branch is ahead of its upstream (only when an
+  upstream is configured). A factory that deliberately has no origin records
+  why; the reason is printed as a NOTE that does not count as a warning:
+
+  ```json
+  "backup": { "origin": "none", "reason": "client code stays on this machine" }
+  ```
+
+- **Lane drift.** The doctor warns when next is more than `maxBehind` commits
+  behind the dev branch, and when live is more than `maxBehind` behind next
+  (default 50, counted with `git rev-list --count`). A live lane that is a
+  separate repository is measured from its recorded `factory.sourceCommit`.
+  Lanes that are absent or not git repositories are skipped.
+
+  Live also may not lag next for longer than `maxDays` (default 14), counted
+  from the oldest commit in next that live lacks. A handful of tested commits
+  stays under any commit limit, yet a security fix among them should not wait
+  for weeks.
+  `"maxDays": null` turns the age check off.
+
+  ```json
+  "laneDrift": { "maxBehind": 50, "maxDays": 14 }
+  ```
+
+**During a promotion** `factory-promote.sh` runs its gate with `FACTORY_PROMOTE=1`.
+The two checks about the live lane, live drift against next and a `from: live`
+deliverable path missing in live, then print a NOTE instead of a WARN: they
+describe exactly what the promotion fixes, and in `--strict` a WARN would block
+it forever. Every other check still runs.
 
 ## Language gate
 
@@ -309,6 +447,20 @@ controlled engine / GUI / hosted service
 
 The wrapper's licence must not accidentally grant rights to the engine.
 Consumer installers use pinned releases, checksums and explicit licence terms.
+
+A factory whose private host keeps the full history and whose GitHub copy
+must stay compact and clean declares a `publish` block in `factory.json` and
+runs `factory-publish-github.py` from the factory root. Each release tag becomes
+one commit under the public identity, at the tag's date, with `publish.exclude`
+removed and the CHANGELOG section as its message. The dry run is the default
+and keeps the staged repository; it refuses on any `publish.terms` word outside
+a `publish.allow` entry (path, term, reason), on a non-public identity, and on
+an optional `publish.leakscan` scanner that finds or measures nothing.
+`--push` adds the commits on top of the public branch without force and never
+creates the GitHub repository: its visibility is the owner's decision.
+`--ref <branch|commit>` runs the same gates on untagged work (dry run only,
+CHANGELOG `[Unreleased]` as message): a release tag waits for the owner's
+milestone (see "Release cadence before the first customer" above), never for a gate someone wants to see pass.
 
 ## Definition of done
 

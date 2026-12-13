@@ -25,7 +25,7 @@ is installed):
 | Claude Code (CLI) | `~/.claude.json` |
 | Cursor | `~/.cursor/mcp.json` |
 | Devin Desktop (Devin Local) | `~/.config/devin/mcp_config.json` |
-| Claude Desktop (GUI app) | macOS: `~/Library/Application Support/Claude/claude_desktop_config.json` · Linux: `~/.config/Claude/claude_desktop_config.json` · Windows: `%APPDATA%/Claude/claude_desktop_config.json` |
+| Claude Desktop (GUI app) | macOS: `~/Library/Application Support/Claude/claude_desktop_config.json` · Linux: `~/.config/Claude/claude_desktop_config.json` · Windows (agentBrain in WSL): `%APPDATA%/Claude/claude_desktop_config.json`, and the Store build's `%LOCALAPPDATA%/Packages/Claude_*/LocalCache/Roaming/Claude/` when present; the entry runs `wsl.exe -d <distro> --exec <bun> <server.ts>`, and the file is backed up (`.bak-<timestamp>`) before it changes |
 
 Uninstall also removes a historical agentbrain entry from `~/.codeium/windsurf/mcp_config.json` if present; installation never writes that legacy path. The registration is idempotent (re-running won't duplicate the entry) and merges
 into any existing MCP config rather than clobbering it.
@@ -36,9 +36,10 @@ into any existing MCP config rather than clobbering it.
 bun system/addons/agentbrain-mcp/src/server.ts       # run the server directly (stdio)
 ```
 
-Tools: `brain_search(query,limit?)`, `brain_read(path)`, `brain_recent(n?)`,
-`brain_rules()`, `brain_save_learning(title,body,tags?)`,
-`brain_project_update(name,section?,body)`.
+Tools: `brain_search(query,limit?)`, `brain_semantic_search(query,limit?)`, `brain_read(path)`,
+`brain_recent(n?)`, `brain_rules()`, `brain_save_learning(title,body,tags?)`,
+`brain_project_update(name,section?,body)`, `brain_status()`,
+`brain_findings_list(detector?,severity?,status?)`.
 
 Brain root resolves via `$AGENTBRAIN_DIR`, else the `~/agentBrain` alias (so
 `brain use dev|live` flips it).
@@ -58,6 +59,12 @@ Note `install.sh` (dep install + client registration) still requires bun; on a
 node-only host install deps with npm as above and register the `npx -y tsx …`
 command manually in the client's MCP config (e.g. `hermes mcp add agentbrain
 --command npx --args -y tsx <path>/src/server.ts`).
+
+## Tests
+
+Run `cd system/addons/agentbrain-mcp && bun test`. The suite is hermetic from any
+cwd: it clears `AGENTBRAIN_VAULT`, `AGENTBRAIN_VAULT_DIR` and `AGENTBRAIN_LOCAL_DIR`
+first, so it never writes into your real vault.
 
 ## Uninstall
 
@@ -114,9 +121,11 @@ The server is a standard stdio MCP server — any MCP-capable client can use it;
 
 ## Privacy
 
-`privacy: local`: this add-on only reads/writes brain files — nothing is sent to
-any external service. Writes are confined to `vault/` with kebab filenames, full
-frontmatter and a UUID5 id.
+`privacy: local`: most tools here only read/write brain files, nothing sent
+externally. The exception is `brain_semantic_search`, which sends the query
+text to the `semantic-index` embed host (loopback, or an explicitly trusted
+own host, never anywhere else). Writes are confined to `vault/` with kebab
+filenames, full frontmatter and a UUID5 id.
 
 ## Synonym map (`vault/.searchmap`)
 
@@ -134,7 +143,7 @@ as typo/inflection matches. `#` comments and malformed lines are ignored; an abs
 file is the normal case.
 
 Keep synonyms distinctive (≥4-5 chars): matching is by substring, so a short synonym
-like `os` would credit any note containing "cl**os**e" or "b**oo**ts". Map whole,
+like `os` would credit any note containing "cl**os**e" or "ph**os**phor". Map whole,
 specific words, not fragments.
 
 **The C→A loop:** the calling agent already enriches queries with synonyms it knows

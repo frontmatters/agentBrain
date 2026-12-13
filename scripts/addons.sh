@@ -16,6 +16,8 @@
 #   bash scripts/addons.sh install <registry>/<id>        # pin a specific registry (dupe override)
 #   bash scripts/addons.sh update <id>                    # fetch newer version from registries (explicit)
 #   bash scripts/addons.sh new <id> [name]                # scaffold own addon into vault/addons/<id>/
+#   bash scripts/addons.sh promote <id> [--dry-run] [--allow-experimental]
+#                                                         # move a vault addon into system/addons (2 uses if experimental)
 #   bash scripts/addons.sh registry list|add <n> <url>|remove <n>   # manage registries (default built-in)
 #   bash scripts/addons.sh registry add <n> <url> --token-from keychain:<service>|env:<VAR>
 #                                                         # a private registry; only the reference is stored
@@ -45,6 +47,8 @@ cd "$ROOT_DIR"
 . "$ROOT_DIR/scripts/lib/platform.sh" 2>/dev/null || . "$(dirname "$0")/platform.sh"
 # shellcheck source=scripts/lib/capability-install.sh
 . "$ROOT_DIR/scripts/lib/capability-install.sh" 2>/dev/null || . "$(dirname "$0")/../lib/capability-install.sh"
+# shellcheck source=scripts/lib/addons-path.sh
+. "$ROOT_DIR/scripts/lib/addons-path.sh"
 
 REGISTRY="${ADDONS_REGISTRY:-system/addons}"
 STATE="${ADDONS_STATE:-$VAULT_DIR/addons}"
@@ -135,16 +139,6 @@ is_enabled() { [ -f "$STATE/$1/enabled" ]; }
 # and self-made addons live in $STATE (vault/addons). A directory is an addon
 # iff it contains a manifest.md. For the same id the local copy wins: it is
 # the user's installed version, and a framework update can never clobber it.
-
-manifest_path() {
-	if [ -f "$STATE/$1/manifest.md" ]; then
-		echo "$STATE/$1/manifest.md"
-	else
-		echo "$REGISTRY/$1/manifest.md"
-	fi
-}
-
-addon_dir() { dirname "$(manifest_path "$1")"; }
 
 # Source label for an id: local | bundled.
 addon_source() {
@@ -269,9 +263,8 @@ cmd_disable() {
 	rm -f "$STATE/$id/enabled"
 	echo "Disabled $id"
 	sync_addon_skills
-	# If this addon had a scheduled launchd job, tear it down too.
-	if [ -f "$(manifest_path "$id" 2>/dev/null)" ] && has_schedule "$id" 2>/dev/null \
-			&& [ "$(uname -s)" = "Darwin" ]; then
+	# If this addon had a scheduled job (launchd or systemd --user), tear it down too.
+	if [ -f "$(manifest_path "$id" 2>/dev/null)" ] && has_schedule "$id" 2>/dev/null; then
 		bash "$ROOT_DIR/scripts/setup/setup-addon-launchd.sh" uninstall "$id" 2>/dev/null || true
 	fi
 }
@@ -324,8 +317,10 @@ run_install_cmd() {
 		# never a path relative to where the add-on happens to live.
 		# ADDONS_LIFECYCLE_ID + ADDONS_STATE: the step knows addons.sh runs it
 		# (and enables right after), and reads the same enabled-state; run on its
-		# own, an installer can then say how to enable (crew/install.sh).
-		ADDONS_LIFECYCLE_ID="$id" ADDONS_STATE="$STATE" VAULT_DIR="$VAULT_DIR" bash -c "$cmd"
+		# own, an installer can then say how to enable.
+		# AGENTBRAIN_DIR: the brain this runner belongs to. An addon that lives
+		# in its own repository cannot find scripts/lib by walking up.
+		AGENTBRAIN_DIR="$ROOT_DIR" ADDONS_LIFECYCLE_ID="$id" ADDONS_STATE="$STATE" VAULT_DIR="$VAULT_DIR" bash -c "$cmd"
 	fi
 }
 
@@ -387,13 +382,32 @@ download_addon() {
 		echo "  got:      $got" >&2
 		rm -rf "$tmp"; return 1
 	fi
-	# Zip-slip guard: reject any entry with an absolute path or a `..` component
-	# BEFORE extraction, so nothing can be written outside the temp dir.
-	if unzip -Z1 "$zip" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+	# Zip-slip guard and extraction in one step, with python3's zipfile: reject any entry
+	# with an absolute path or a `..` component BEFORE anything is written, so nothing
+	# lands outside the temp dir. Not unzip(1): a fresh Linux install has none, and then
+	# `unzip -Z1 | grep` lists nothing, so the guard would pass instead of failing
+	# closed. Exit 3 = refused archive, anything else = unreadable.
+	local _zrc=0
+	python3 - "$zip" "$tmp" <<'PYZ' || _zrc=$?
+import sys, zipfile
+src, dest = sys.argv[1], sys.argv[2]
+try:
+    z = zipfile.ZipFile(src)
+except (OSError, zipfile.BadZipFile) as e:
+    print(f"unreadable archive: {e}", file=sys.stderr); sys.exit(2)
+for n in z.namelist():
+    parts = n.replace("\\", "/").split("/")
+    if n.startswith("/") or n.startswith("\\") or ".." in parts or (len(n) > 1 and n[1] == ":"):
+        sys.exit(3)
+z.extractall(dest)
+PYZ
+	if [ "$_zrc" -eq 3 ]; then
 		echo "Refusing $id archive: entry with absolute path or '..' component (zip-slip)" >&2
 		rm -rf "$tmp"; return 1
+	elif [ "$_zrc" -ne 0 ]; then
+		echo "Could not read the $id archive ($url)" >&2
+		rm -rf "$tmp"; return 1
 	fi
-	(cd "$tmp" && unzip -q addon.zip)
 	if [ ! -f "$tmp/$id/manifest.md" ]; then
 		echo "Archive does not contain $id/manifest.md" >&2
 		rm -rf "$tmp"; return 1
@@ -507,16 +521,26 @@ has_schedule() {
 	grep -qE "^schedule:[[:space:]]*$" "$m"
 }
 
-# Prompt + (opt-in) install of the launchd job for an addon with a `schedule:` block.
-# Idempotent: skips silently when no schedule, when not on macOS, or when user declines.
+# Prompt + (opt-in) install of the scheduled job for an addon with a `schedule:` block:
+# a LaunchAgent on macOS, a systemd --user timer on Linux/WSL (setup-addon-launchd.sh
+# does both). Idempotent: skips when no schedule, when the platform has no scheduler
+# we can use (said explicitly, e.g. WSL without systemd), or when the user declines.
 # Respects ADDONS_ASSUME_YES=1 for non-interactive flows (CI, scripts).
 _schedule_install_prompt() {
 	local id="$1"
 	has_schedule "$id" || return 0
-	[ "$(uname -s)" = "Darwin" ] || {
-		echo "$id has a schedule but launchd is macOS-only — skipping" >&2
-		return 0
-	}
+	case "$(uname -s)" in
+		Darwin) ;;
+		Linux)
+			# shellcheck source=scripts/lib/systemd-user.sh
+			. "$ROOT_DIR/scripts/lib/systemd-user.sh"
+			sdu_scheduler_available || {
+				sdu_unavailable_message "the $id schedule" >&2
+				echo "  Later: bash scripts/setup/setup-addon-launchd.sh install $id" >&2
+				return 0
+			} ;;
+		*) echo "$id has a schedule but $(uname -s) has no scheduler agentBrain uses — skipping" >&2; return 0 ;;
+	esac
 	local m; m="$(manifest_path "$id")"
 	local cron
 	cron=$(awk '
@@ -536,7 +560,7 @@ _schedule_install_prompt() {
 		echo "    bash scripts/setup/setup-addon-launchd.sh install $id" >&2
 		return 0
 	else
-		ab_prompt_confirm --default no "Install the launchd job now?" && ans=y || ans=n
+		ab_prompt_confirm --default no "Install the scheduled job now?" && ans=y || ans=n
 	fi
 	case "$ans" in
 		y|Y|yes|YES)
@@ -673,7 +697,7 @@ run_addon_suite() {
 	# run_install_cmd rewrites install:.
 	suite="${suite//system\/addons\/$id/$addon_dir}"
 	echo "-- running $id suite: $suite"
-	if ( cd "$addon_dir" && bash -c "$suite" ); then
+	if ( cd "$addon_dir" && AGENTBRAIN_DIR="$ROOT_DIR" bash -c "$suite" ); then
 		echo "ok   $id: test suite passed"
 		return 0
 	else
@@ -804,7 +828,7 @@ cmd_clients() {
 	[ "${1:-}" = "--write" ] && write=1
 	local m id col lvl row
 	# mktemp + trap: never leave a half-written matrix behind in the registry
-	# (same pattern as scripts/checks/*; an aborted run used to strand .clients.gen.<pid>).
+	# (same pattern as scripts/checks/*; without it an aborted run strands .clients.gen.<pid>).
 	# A RETURN trap would outlive this function (bash keeps it for the caller's
 	# return, where a local would be unbound), so use a global + EXIT trap.
 	CLIENTS_TMP="$(mktemp "$REGISTRY/.clients.gen.XXXXXX")"
@@ -874,8 +898,8 @@ cmd_uninstall() {
 			|| echo "WARN: $id/uninstall.sh exited non-zero (continuing)" >&2
 	fi
 
-	# Tear down launchd job on macOS when the addon declares a schedule.
-	if has_schedule "$id" && [ "$(uname -s)" = "Darwin" ]; then
+	# Tear down the scheduled job (launchd or systemd --user) when the addon declares one.
+	if has_schedule "$id"; then
 		bash "$ROOT_DIR/scripts/setup/setup-addon-launchd.sh" uninstall "$id" 2>/dev/null || true
 	fi
 
@@ -893,6 +917,18 @@ cmd_uninstall() {
 	echo "Uninstalled $id"
 }
 
+# The `experimental:` frontmatter block (the start of a lifecycle, as
+# `deprecated:` is its end). Same parsing as skills/bin/skills and
+# check-skill-experimental.sh: uses is a block list or a flow list.
+# Frontmatter only: a YAML example in the body (docs) is not a block.
+_exp_has() { awk '/^---[[:space:]]*$/{fm++; if(fm>1)exit; next} fm==1&&/^experimental:[[:space:]]*$/{f=1;exit} END{exit !f}' "$1"; }
+_exp_uses() { awk '/^---[[:space:]]*$/{fm++;next} fm!=1{next} /^experimental:[[:space:]]*$/{s=1;next} s&&/^[^[:space:]]/{s=0;u=0} s&&/^[[:space:]]+uses:/{l=$0;sub(/^[[:space:]]+uses:[[:space:]]*/,"",l);sub(/[[:space:]]*#.*$/,"",l);if(l~/^\[/){gsub(/[][[:space:]]/,"",l);m=split(l,a,",");for(i=1;i<=m;i++)if(a[i]!="")n++;u=0}else u=1;next} s&&u&&/^[[:space:]]+-[[:space:]]*[^[:space:]]/{n++;next} s&&u&&/^[[:space:]]+[A-Za-z_]+:/{u=0} END{print n+0}' "$1"; }
+_exp_strip() {
+	local tmp="$1.exp-strip.$$"
+	awk '/^---[[:space:]]*$/{fm++; s=0; print; next} fm==1&&/^experimental:[[:space:]]*$/{s=1;next} fm==1&&s&&/^[[:space:]]+[^[:space:]]/{next} {s=0; print}' "$1" > "$tmp" && cat "$tmp" > "$1"
+	rm -f "$tmp"
+}
+
 # Promote a private addon from the vault into the bundled public layer.
 #
 # Doing it by hand fails on a detail that is easy to miss: a note id is derived
@@ -905,13 +941,38 @@ cmd_uninstall() {
 # reviewed as public content.
 #
 # The enabled marker is state, not payload, and stays in the vault.
+#
+# An experimental add-on (an `experimental:` block in its SKILL.md or
+# manifest.md) needs two recorded uses before it is promoted; --allow-experimental
+# is the owner's explicit override. The block is removed on promotion: the
+# add-on graduates. Block shape: "Experimental skills and add-ons" in
+# system/skills.md.
 cmd_promote() {
-	local id="${1:?usage: promote <id>}" dry=0
-	[ "${2:-}" = "--dry-run" ] && dry=1
+	local id="${1:?usage: promote <id> [--dry-run] [--allow-experimental]}" dry=0 allow_exp=0 a
+	shift
+	for a in "$@"; do
+		case "$a" in
+			--dry-run) dry=1 ;;
+			--allow-experimental) allow_exp=1 ;;
+			*) echo "promote: unknown option: $a" >&2; return 1 ;;
+		esac
+	done
 	local src="$STATE/$id" dst="$ROOT_DIR/system/addons/$id"
 
 	[ -f "$src/manifest.md" ] || { echo "No private addon at $src (needs manifest.md)" >&2; return 1; }
 	[ -e "$dst" ] && { echo "system/addons/$id already exists; nothing to promote" >&2; return 1; }
+
+	local ef uses
+	for ef in "$src/SKILL.md" "$src/manifest.md"; do
+		[ -f "$ef" ] && _exp_has "$ef" || continue
+		uses="$(_exp_uses "$ef")"
+		if [ "$uses" -lt 2 ] && [ "$allow_exp" -ne 1 ]; then
+			echo "Addon $id is experimental with $uses recorded use(s) ($(basename "$ef")); promotion needs 2." >&2
+			echo "  Record each real application under experimental.uses, or keep it in the vault until it earns its second use." >&2
+			echo "  The owner can override explicitly: addons.sh promote $id --allow-experimental" >&2
+			return 1
+		fi
+	done
 
 	# Promotion IS publication: these files leave the private layer and ship in
 	# every release. Refuse rather than warn.
@@ -944,9 +1005,16 @@ cmd_promote() {
 		rewritten=$((rewritten + 1))
 	done < <(find "$dst" -name '*.md' -type f)
 
+	# The add-on graduates: no experimental block ships in the framework.
+	for ef in "$dst/SKILL.md" "$dst/manifest.md"; do
+		[ -f "$ef" ] && _exp_has "$ef" || continue
+		_exp_strip "$ef"
+		echo "  removed the experimental block from $(basename "$ef") (graduated)"
+	done
+
 	echo "Promoted $id: $moved file(s) to system/addons/$id, $rewritten id(s) regenerated."
 	echo "  enabled marker left in $src (state, not payload)"
-	echo "  next: bash scripts/setup/setup-skills.sh && bash scripts/configure-pi.sh"
+	echo "  next: run bash scripts/setup/setup-skills.sh, then bash scripts/configure-pi.sh"
 }
 
 # Scaffold a brand-new addon into vault/addons/<id>/ from the _template.
@@ -972,7 +1040,21 @@ cmd_new() {
 		sed -i.bak "s/your-addon-id/$id/g; s/Your Addon Name/$name/g; s|your-handle|$DEFAULT_MAINTAINER|g" "$f"
 	done
 	rm -f "$target"/*.bak
+	# A new own add-on starts as an experiment: it is promoted to system/addons
+	# only after two real uses (system/skills.md, "Experimental skills and
+	# add-ons"). The block goes in the SKILL.md when the template ships one,
+	# else in the manifest, closing its frontmatter.
+	local ef="$target/manifest.md"
+	[ -f "$target/SKILL.md" ] && ef="$target/SKILL.md"
+	if ! _exp_has "$ef"; then
+		local tmp="$ef.exp-new.$$"
+		awk -v d="$(date +%Y-%m-%d)" '
+			/^---[[:space:]]*$/ { fm++; if (fm == 2) { print "experimental:"; print "  since: " d; print "  uses: []"; print "  promote_when: second real use without changing the procedure" } }
+			{ print }' "$ef" > "$tmp" && cat "$tmp" > "$ef"
+		rm -f "$tmp"
+	fi
 	echo "Scaffolded $target — edit manifest.md and README.md, then: addons.sh install $id"
+	echo "  experimental since today: record each real use under experimental.uses; promote after two"
 }
 
 # ---- registries (Docker-style: default built-in, own registries addable) ----
@@ -1007,8 +1089,8 @@ registries_list() {
 }
 
 # ---- registry auth ----
-# A private registry needs a token. The Gitea token leaked twice before: once in
-# a remote URL, once in a process argument list. So the rules here are:
+# A private registry needs a token. A token leaks through a remote URL or a
+# process argument list, so the rules here are:
 #   - the config stores a reference (keychain:<service> or env:<VAR>), never a token;
 #   - a URL with credentials in it is refused;
 #   - the token reaches curl through a mode-600 config file (curl -K), never argv;
@@ -1044,9 +1126,31 @@ resolve_token() {
 	esac
 }
 
+# token_transport_ok <origin> — may a token travel to this origin? https always;
+# plain http only to loopback or a Tailscale address (100.64.0.0/10, *.ts.net),
+# where WireGuard already encrypts the hop. A LAN or internet host over http
+# would carry the token, and the index it signs, in clear text.
+token_transport_ok() {
+	local origin="$1" host ip a b
+	case "$origin" in https://*) return 0 ;; http://*) ;; *) return 1 ;; esac
+	host="${origin#http://}"; host="${host%:*}"; host="${host#[}"; host="${host%]}"
+	case "$host" in localhost | ::1 | *.ts.net) return 0 ;; esac
+	if printf '%s' "$host" | grep -qE '^[0-9]+(\.[0-9]+){3}$'; then
+		ip="$host"
+	elif command -v getent >/dev/null 2>&1; then
+		ip="$(getent ahostsv4 "$host" 2>/dev/null | awk 'NR==1{print $1}')"
+	elif command -v dscacheutil >/dev/null 2>&1; then
+		ip="$(dscacheutil -q host -a name "$host" 2>/dev/null | awk '/^ip_address:/{print $2; exit}')"
+	fi
+	IFS=. read -r a b _ <<<"${ip:-}"
+	[ "${a:-}" = 127 ] && return 0
+	[ "${a:-}" = 100 ] && [ "${b:-0}" -ge 64 ] && [ "${b:-0}" -le 127 ] && return 0
+	return 1
+}
+
 # registry_curl <registry-name> <target-url> <curl args...>
 # Runs curl, adding the registry's token only when the target has the same
-# origin as the registry's own URL.
+# origin as the registry's own URL, over a transport token_transport_ok accepts.
 registry_curl() {
 	local reg="$1" target="$2"; shift 2
 	local rname rurl ref="" line
@@ -1055,6 +1159,10 @@ registry_curl() {
 	done < <(registries_list)
 	if [ -z "$ref" ] || [ -z "$(url_origin "$target")" ] || [ "$(url_origin "$target")" != "$(url_origin "$rurl")" ]; then
 		curl "$@"; return
+	fi
+	if ! token_transport_ok "$(url_origin "$rurl")"; then
+		echo "registry $reg: refusing to send its token over plain http to $(url_origin "$rurl"); use https or a Tailscale address" >&2
+		return 1
 	fi
 	local token cfg rc
 	token="$(resolve_token "$ref")" || return 1
@@ -1182,13 +1290,18 @@ fetch_index() { # fetch_index <url> [registry-name]
 # $1: addon id filter ("" = all). Unreachable registries warn and are skipped.
 registry_candidates() {
 	local want="${1:-}"
-	local name url idx _ref
+	local name url idx _ref err
 	while IFS="$TAB" read -r name url _ref; do
 		[ -n "$name" ] || continue
-		if ! idx="$(fetch_index "$url" "$name" 2>/dev/null)"; then
+		# curl's own noise stays out; a refused token transport is the reason, so it shows.
+		err="$(mktemp)"
+		if ! idx="$(fetch_index "$url" "$name" 2>"$err")"; then
+			grep 'refusing to send its token' "$err" >&2 || true
+			rm -f "$err"
 			echo "WARN: registry '$name' unreachable: $url" >&2
 			continue
 		fi
+		rm -f "$err"
 		printf '%s' "$idx" | jq -r --arg reg "$name" --arg want "$want" '
 			.addons[] | select($want == "" or .id == $want) |
 			[$reg, .id, .version, .name, .url, .sha256, (.author // ""), (.privacy // ""), (.runtime_requires // "")] | @tsv' 2>/dev/null \
@@ -1196,16 +1309,14 @@ registry_candidates() {
 	done < <(registries_list)
 }
 
-# Merged view: local + bundled addons first, then registry hits.
-# Dupes across registries sort newest-first; the newest of a dupe group is marked.
 # What setup's optional add-ons step offers, one per line:
 # id<TAB>name<TAB>privacy<TAB>runtime_requires, "-" for an empty field (bash
 # `read` with a tab IFS collapses empty fields, which would shift columns).
 # Two sources: add-ons already on this machine that are neither enabled nor
 # default_enabled (shipped but off, like an opt-in bundled add-on), and registry
 # add-ons not on this machine yet, newest version per id. A local add-on whose
-# `os:` names another platform is left out; registry entries carry no os: yet
-# (factory backlog P15), so they are not filtered by platform. Installing one goes through `install`,
+# `os:` names another platform is left out; registry entries carry no os: yet,
+# so they are not filtered by platform. Installing one goes through `install`,
 # which asks the privacy question and offers the declared runtimes.
 cmd_offerable() {
 	need_jq || return 1
@@ -1227,6 +1338,8 @@ cmd_offerable() {
 			print $2, n, p, r }'
 }
 
+# Merged view: local + bundled addons first, then registry hits.
+# Dupes across registries sort newest-first; the newest of a dupe group is marked.
 cmd_search() {
 	need_jq || return 1
 	local term="${1:-}"

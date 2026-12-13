@@ -16,7 +16,8 @@ Index of bash CLIs and addon binaries in agentBrain. Skills (`/command` style) l
 | Tool | Path | What it does |
 |---|---|---|
 | `brain` | `S brain.sh` | Flip the active framework checkout: `brain status`, `brain use dev`, `brain use live`, `brain version`. Installed on PATH as `brain` by `setup.sh`. |
-| `brain tool-update` | `S tool-update.sh` | Stage and check a versioned agent CLI before atomically switching its command link; `status` counts old/new processes, `finish` waits for old sessions, `rollback` restores the link. Profiles: `system/tool-profiles/`. |
+| `brain tool-update` | `S tool-update.sh` | Stage and check a versioned agent CLI before atomically switching its command link; bare `brain` offers a tool picker (Pi gets a confirmation-based stage/check/switch guide; other tools show status), `<tool>` alone shows the latest Pi release (when online), status and the next step, `status` counts old/new processes, `finish` waits for old sessions, `rollback` restores the link. Profiles: `system/tool-profiles/`. |
+| `brain ssh-hosts` | `scripts/ssh-hosts.py` | Generate/check an opt-in local SSH Include from private device notes and a private route list; never distributes keys. See `system/ssh-hosts/README.md`. |
 | `brain doctor` | `S doctor.sh --user` | Health check of your install and vault (the user checks). Exit 0 = healthy, non-zero = at least one check failed. Use `--summary` for compact output. In a source checkout, `doctor.sh` without `--user` (or `brain doctor --dev`) is the full framework audit with the `test-*.sh` suites; an installed release refuses it and points to `brain doctor`. |
 | `smoke-test` | `S smoke-test.sh` | End-to-end behavioural verification (flip + Pi resolution + event-bus roundtrip + doctor in both checkouts). Non-destructive — restores flip state on exit. Use after deploy/refactor. |
 | `new-note` | `S new-note.sh <type> <vault-rel-path-no-ext> [title]` | Create a note with correct frontmatter + computed UUID5. **Always use this — never type id by hand.** Types: learning, project, backlog, feedback, reference, session, spec. `--space <slug>` / `--context <slug>` writes into a sealed `vault/spaces/<slug>/` compartment; `--from <repo-or-file>` infers context when the harness CWD is elsewhere. Conflicting owner signals fail closed. Writes also auto-route by CWD code-root (see `docs/spaces.md`). To create a space itself, use `new-space`. |
@@ -45,8 +46,9 @@ A package manager replaces a tool's files under running sessions, and a session 
 | `finish` (refuses while any pre-switch session runs) | global, now 0.99.2 | updated to 0.99.2 | removed if no session runs from it, else kept | sessions started after the switch keep running from the staged copy |
 | `prune` (refuses while any session started before the finish runs) | global, 0.99.2 | 0.99.2 | removed | all on the global 0.99.2 |
 
+- `brain tool-update <tool>` (no action) shows the current status and a suggested next step without making changes. `brain tool-update pi guide` offers a terminal-only confirmation before staging, checking, and switching; while switched it only offers a safe finish after old processes exit. It never forces finish or prunes live sessions. `status` keeps its concise, machine-readable output. `blockers` lists only pre-switch candidate processes by PID, terminal and start time (no command arguments); due Pi Finish reminders include these live details at session start, or say when finish is safe. A missing/unreadable start time blocks finish rather than guessing. Process start time is a safety approximation, not proof of which executable a process loaded.
 - `rollback` (while switched) points the command back at the recorded previous target; the staged copy stays until you remove it.
-- `switch` sets a reminder "Finish <tool> tool update" two days out; a `finish` that keeps the staged copy sets "Prune <tool> tool update". Each command closes its own reminder.
+- `switch` sets a reminder "Finish <tool> <version> tool update" two days out; a `finish` that keeps the staged copy sets "Prune <tool> <version> tool update". The version keeps each update's reminder note distinct from a done one; an open reminder is reused, and a reminder that cannot be set only warns. `finish` marks its Finish reminder done, `rollback` cancels it, and a `prune` that keeps nothing marks every Prune reminder of that tool done.
 - Do not run the tool's own updater (`pi update`, `npm i -g`, `brew upgrade`) while switched: it updates the global install, not the version the command runs.
 - Versions live under `TOOL_VERSIONS_HOME` (default `~/.local/share/tool-versions`), one directory per tool and version with its `state.json`. Profiles: `system/tool-profiles/`. For brew, never run `brew cleanup` on a keg an active session uses; brew can stage only the version its formula currently offers.
 - `--force` on `finish` bypasses the active-process guard and should be used only after verifying no sessions depend on the old version.
@@ -67,12 +69,15 @@ See [`system/addons/event-bus/SPEC.md`](addons/event-bus/SPEC.md) for protocol d
 
 A registry add-on: install it with `bash scripts/addons.sh install youtube-digest`.
 
-Pulls YouTube transcripts into the brain. **Two front-ends sharing one pipeline**: `sync` for configured channels, `fetch` for ad-hoc single URLs. All commands via `bun A youtube-digest/bin/yt-digest <command>`.
+Pulls YouTube transcripts into the brain. `sync` ingests configured channels, `fetch` handles single URLs, `timestamps` backfills one older transcript, and `frame`/`frame-scan` capture manual video screenshots/contact sheets. All commands via `bun system/addons/youtube-digest/bin/yt-digest <command>`.
 
 | Command | What it does |
 |---|---|
 | `sync [channel] [--all\|--max=N]` | Iterate configured channels (`vault/addons/youtube-digest/channels.json`), fetch latest N videos per channel, dedup against `state.json`. No-arg = all channels (cron-friendly). |
 | `fetch <url\|id> [--category=X] [--tags=a,b]` | Single video, ad-hoc — no channel-list, no filtering. Synthesizes a channel-record from `--category` (default `ad-hoc`). Marks state so a later `sync` won't re-fetch. |
+| `timestamps <url\|id>` | Replace one older note's untimed transcript with clickable caption start times (keeps summary). |
+| `frame <url\|id> --at=MM:SS` | Manual video-only frame capture → `vault/youtube-digest/frames/<id>/` (needs `ffmpeg`; never cron). |
+| `frame-scan <url\|id> [--at=MM:SS] [--step=N]` | Coarse contact sheet (60s default) or manually re-centered ±5 → ±2 → ±1-second brackets; labeled HTML gallery under `frames/<id>/scans/`. |
 | `learn` | Extract learnings from saved transcripts → `vault/learnings/extracted/*.md`. |
 | `list` | Show configured channels + priorities. |
 | `status` | Show last-sync timestamp + processed-video count. |
@@ -81,7 +86,7 @@ Pulls YouTube transcripts into the brain. **Two front-ends sharing one pipeline*
 
 **Private state**: `~/.agentBrain/vault/addons/youtube-digest/{channels.json, state.json, stats.json, logs/}`.
 
-**Prereqs**: `bun` (runtime) + `yt-dlp` (`brew install yt-dlp`).
+**Prereqs**: `bun` (runtime) + `yt-dlp` (`brew install yt-dlp`); `frame` additionally needs `ffmpeg`.
 
 After install, `system/addons/youtube-digest/SKILL.md` has the usage details.
 
@@ -135,6 +140,7 @@ troubleshooting.
 | `update-daily-note` | `S update-daily-note.sh` | Append session info to today's daily note. |
 | `update-startup-context` | `S update-startup-context.sh` | Regenerate `vault/sessions/startup-context.md` (due queue reminders first, then open findings). Called by `loop-tick.sh` and session-start integrations. |
 | `loop-tick` | `S loop-tick.sh` | Autonomous tick: doctor + capture-findings + update-startup-context + ensure-daily-note. Run by launchd (`dev.agentbrain.loop`). |
+| `check-security-advisories` | `S check-security-advisories.sh [--json]` (source checkout only; a release does not ship it and `loop-tick.sh` skips it there) | Known security advisories (OSV) for the production packages of the lockfiles and vendored packages listed in `vault/config/security-watch.json`. Run by `loop-tick.sh`; each advisory is an open finding until the version moves past it. Sends only package names and versions to api.osv.dev. |
 | `capture-findings` | `S capture-findings.sh` | Serialize doctor warnings/errors to `vault/findings/<detector>.json` for MCP brain_findings_list. |
 
 ## Release / deploy
@@ -155,7 +161,7 @@ commands in a downloaded archive.
 |---|---|---|
 | `move-agentbrain` | `S move-agentbrain.sh` | Relocate the agentBrain checkout to a new path. |
 | `offboard` / `import-offboard` | `S` | Export user content for portability / re-import. |
-| `sync-vault` | `S sync-vault.sh [--dry-run] [message]` | Sync `vault/` and nested spaces to their private remotes. `--dry-run` and `--help` are side-effect free. |
+| `sync-vault` | `S sync-vault.sh [--dry-run] [message]` | Sync `vault/` and nested spaces to their private remotes. Before staging, refuse pending personal-vault notes with nonempty `space:` frontmatter and archives under `vault/exports/`; recheck the index at commit. Place sealed-owner exports in their space (or outside the personal vault). `--dry-run` and `--help` are side-effect free. |
 | `privacy-scan` | `S privacy-scan.sh` | Scan public files for accidentally-leaked private content (run before any `system/` push). |
 | `uninstall` | `S uninstall.sh` | Remove agentBrain connectors from agent configs (does not delete vault). |
 
@@ -168,7 +174,7 @@ Test scripts (`scripts/tests/test-*.sh`) verify individual subsystems. They are 
 ## Hooks (called by external triggers, not user-invoked)
 
 - `claude-code-validate-note-id-hook.sh` — PostToolUse hook for Claude Code (validates ids written via Write/Edit).
-- `setup-launchd-loop.sh` — installs the launchd job for `loop-tick`.
+- `setup-launchd-loop.sh` — installs the daily job for `loop-tick` (launchd on macOS, a systemd --user timer on Linux/WSL).
 - `setup-git-hooks.sh` — installs git pre-commit hooks.
 
 ## Where this file lives in the context tiers

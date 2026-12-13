@@ -31,7 +31,10 @@ if [ "${1:-}" = "--space" ]; then
 	SPACE="$2"; shift 2
 fi
 SPACE="${SPACE:-${AGENTBRAIN_CONTEXT:-${AGENTBRAIN_SPACE:-}}}"
-if [ -z "$SPACE" ] && [ -z "${AGENTBRAIN_LOCAL_DIR:-}" ]; then
+# here/runs-here ask about this machine, so they read the personal CMDB unless a space is
+# named: a scheduled job must not follow whatever space the owner last switched to.
+case "${1:-}" in here|runs-here) _no_infer=1 ;; *) _no_infer="" ;; esac
+if [ -z "$SPACE" ] && [ -z "${AGENTBRAIN_LOCAL_DIR:-}" ] && [ -z "$_no_infer" ]; then
 	CTX_LIB="${AGENTBRAIN_DIR:-$HOME/agentBrain}/system/lib/context.sh"
 	if [ -f "$CTX_LIB" ]; then
 		# shellcheck source=/dev/null
@@ -59,6 +62,14 @@ _relfield() {  # <file> <key>
 		}
 		fm==1 && inblk && /^[^[:space:]-]/ { inblk=0 }
 		END { if (out != "") print out }
+	' "$1"
+}
+
+# Read a scalar frontmatter field (`key: value`, quotes stripped). Empty if absent.
+_scalar() {  # <file> <key>
+	awk -v key="$2" '
+		/^---[[:space:]]*$/ { fm++; next }
+		fm==1 && $0 ~ "^"key":[[:space:]]" { sub("^"key":[[:space:]]*",""); gsub(/["\047]/,""); sub(/[[:space:]]+$/,""); print; exit }
 	' "$1"
 }
 
@@ -273,6 +284,40 @@ _rewrite_ref() {  # <file> <old> <new>
 	fi
 }
 
+# A host name in the one form both sides are compared in: lowercase, letters and digits
+# only. `hostname -s` says StudioBookM3 where the device note says studio-book-m3.
+_norm_host() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9'; }
+
+# here: the device CI of this machine, matched on the slug or the note's `hostname:`.
+# AGENTBRAIN_HOST stands in for `hostname -s` (tests, or a machine whose name is odd).
+_here() {
+	local me f slug
+	me="$(_norm_host "${AGENTBRAIN_HOST:-$(hostname -s 2>/dev/null || hostname)}")"
+	[ -n "$me" ] || return 1
+	for f in "$CI_BASE/devices"/*.md; do
+		[ -f "$f" ] || continue
+		slug="$(basename "$f" .md)"
+		if [ "$(_norm_host "$slug")" = "$me" ] || [ "$(_norm_host "$(_scalar "$f" hostname)")" = "$me" ]; then
+			printf '%s\n' "$slug"; return 0
+		fi
+	done
+	return 1
+}
+
+# runs-here <ci>: should a scheduled job for <ci> run on this machine? 0 when <ci> has no
+# note or no hosted_on (not designated: runs anywhere, as before), or names this machine;
+# 3 when it names another machine. Not 1, so a caller can tell "not here" from a failure.
+_runs_here() {  # <ci>
+	local f hosts me
+	f="$(_ci_file "$1")" || return 0
+	hosts="$(_relfield "$f" hosted_on)"
+	[ -n "$hosts" ] || return 0
+	me="$(_here)" || { echo "$1 runs on $hosts; this machine is not in the CMDB" >&2; return 3; }
+	case " $hosts " in *" $me "*) return 0 ;; esac
+	echo "$1 runs on $hosts, not on $me" >&2
+	return 3
+}
+
 # rename <old-slug> <new-slug>: move the CI note (flat file or project folder) and
 # rewrite every referrer. The immutable ci: id is untouched.
 _rename() {  # <old> <new>
@@ -304,8 +349,10 @@ case "$cmd" in
 	what-depends-on)  _ci_with depends_on "$1" ;;
 	provides)         _ci_with provides "$1" ;;
 	show)             _show "$1" ;;
+	here)             _here || { echo "this machine is not in the CMDB" >&2; exit 1; } ;;
+	runs-here)        _runs_here "$1" ;;
 	register)         _register "$@" ;;
 	rename)           _rename "$1" "$2" ;;
 	sync)             _sync_all; echo "cmdb: relations synced" ;;
-	*) echo "usage: brain-cmdb [--space <slug>] list | show <ci> | runs-on <host> | what-depends-on <ci> | provides <ci> | resolve <ci> | rel <ci> <field> | register <ci>|--backfill | rename <old> <new> | sync" >&2; exit 2 ;;
+	*) echo "usage: brain-cmdb [--space <slug>] list | show <ci> | here | runs-here <ci> | runs-on <host> | what-depends-on <ci> | provides <ci> | resolve <ci> | rel <ci> <field> | register <ci>|--backfill | rename <old> <new> | sync" >&2; exit 2 ;;
 esac

@@ -1,15 +1,29 @@
 #!/usr/bin/env bash
-# Pi wrapper: prompt for self-update on interactive startup.
+# Pi wrapper: notify about updates without replacing files under running sessions.
 # Public-safe: no machine-specific paths or secrets.
 
 set -euo pipefail
 
 PACKAGE_NAME="@earendil-works/pi-coding-agent"
-AUTO_UPDATE_TIMEOUT="${PI_AUTO_UPDATE_TIMEOUT:-60}"
-PI_CONFIG_DIR="${PI_CONFIG_DIR:-$HOME/.pi/agent}"
-
 log() { printf '%s\n' "$*" >&2; }
 
+# Resolve symlinks without GNU readlink -f (macOS bash 3.2 compatible).
+resolve_path() {
+	local p="$1" dir link n=0
+	while [[ -L "$p" && $n -lt 40 ]]; do
+		dir="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || break
+		link="$(readlink "$p")"
+		[[ "$link" == /* ]] && p="$link" || p="$dir/$link"
+		n=$((n + 1))
+	done
+	dir="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || { printf '%s\n' "$p"; return; }
+	printf '%s/%s\n' "$dir" "$(basename "$p")"
+}
+
+# The first `pi` on PATH is not necessarily the real one. Skip anything that
+# forwards back to PATH lookup: this wrapper itself under any spelling, and
+# cmux's per-surface shims (they exec cmux-pi-wrapper, which execs us again:
+# an endless exec loop).
 find_real_pi() {
 	if [[ -n "${PI_REAL_BIN:-}" && -x "${PI_REAL_BIN}" ]]; then
 		printf '%s\n' "${PI_REAL_BIN}"
@@ -17,18 +31,35 @@ find_real_pi() {
 	fi
 
 	local self candidate dir
-	self="$0"
+	self="$(resolve_path "$0")"
 	IFS=':' read -r -a path_parts <<< "${PATH:-}"
 	for dir in "${path_parts[@]}"; do
 		[[ -n "$dir" ]] || dir="."
+		case "$dir" in
+			*/cmux-cli-shims|*/cmux-cli-shims/*) continue ;;
+		esac
+		[[ -n "${CMUX_PI_WRAPPER_SHIM_ROOT:-}" && "$dir" == "$CMUX_PI_WRAPPER_SHIM_ROOT" ]] && continue
 		candidate="$dir/pi"
-		if [[ -x "$candidate" && "$candidate" != "$self" ]]; then
-			printf '%s\n' "$candidate"
-			return 0
-		fi
+		[[ -x "$candidate" && ! -d "$candidate" ]] || continue
+		[[ "$candidate" == "$0" || "$(resolve_path "$candidate")" == "$self" ]] && continue
+		printf '%s\n' "$candidate"
+		return 0
 	done
 
 	return 1
+}
+
+# Re-entry guard. Every hop in a launcher chain is an exec, so the PID stays
+# the same: seeing our own PID in the marker means some launcher we could not
+# recognise sent us back to ourselves. A nested pi started by a running Pi is a
+# child process with another PID, so it passes.
+guard_reentry() {
+	if [[ "${AGENTBRAIN_PI_WRAPPER_PID:-}" == "$$" ]]; then
+		log "Error: the Pi wrapper was re-entered in the same process (exec loop via another pi launcher on PATH)."
+		log "Set PI_REAL_BIN=/path/to/the/real/pi, or remove the forwarding launcher from PATH."
+		exit 126
+	fi
+	export AGENTBRAIN_PI_WRAPPER_PID="$$"
 }
 
 should_skip_update_check() {
@@ -92,31 +123,6 @@ process.exit(1);
 NODE
 }
 
-postinstall_patch_enabled() {
-	[[ "${PI_POSTINSTALL_PATCH:-}" == "1" ]] && return 0
-	[[ "${PI_POSTINSTALL_PATCH:-}" == "true" ]] && return 0
-
-	local config_file="$PI_CONFIG_DIR/pi-postinstall-patch.json"
-	[[ -f "$config_file" ]] || return 1
-	grep -Eq '"postInstall"[[:space:]]*:[[:space:]]*true' "$config_file"
-}
-
-run_postinstall_patch_if_enabled() {
-	postinstall_patch_enabled || return 0
-
-	local patch_script="$PI_CONFIG_DIR/skills/pi-postinstall-patch/scripts/apply-pi-postinstall-patches.sh"
-	if [[ ! -x "$patch_script" ]]; then
-		patch_script="$HOME/Developer/agentBrain/system/pi-config/skills/pi-postinstall-patch/scripts/apply-pi-postinstall-patches.sh"
-	fi
-
-	if [[ -x "$patch_script" ]]; then
-		log "Running Pi postinstall compatibility patches..."
-		"$patch_script"
-	else
-		log "WARN: Pi postinstall patch enabled but script not found: $patch_script"
-	fi
-}
-
 maybe_update_pi() {
 	local real_pi="$1"
 	shift
@@ -124,7 +130,7 @@ maybe_update_pi() {
 	should_skip_update_check "$@" && return 0
 	command -v node >/dev/null 2>&1 || return 0
 
-	local current latest answer do_update
+	local current latest
 	current="$($real_pi --version 2>/dev/null || true)"
 	latest="$(latest_version | tail -n 1)"
 	[[ -n "$current" && -n "$latest" ]] || return 0
@@ -132,30 +138,12 @@ maybe_update_pi() {
 
 	log ""
 	log "Pi update available: v$current -> v$latest"
-	printf 'Update now? [Y/n] (auto-update in %ss): ' "$AUTO_UPDATE_TIMEOUT" >&2
-
-	do_update=1
-	if read -r -t "$AUTO_UPDATE_TIMEOUT" answer; then
-		case "$(printf '%s' "$answer" | tr '[:upper:]' '[:lower:]')" in   # lower-cased with tr: bash 3.2 lacks the parameter-expansion form
-			n|no|nee) do_update=0 ;;
-			*) do_update=1 ;;
-		esac
-	else
-		printf '\n' >&2
-		do_update=1
-	fi
-
-	if [[ "$do_update" == "1" ]]; then
-		log "Updating Pi..."
-		"$real_pi" update pi
-		run_postinstall_patch_if_enabled
-		log "Update done. Restarting Pi..."
-	else
-		log "Update skipped."
-	fi
+	log "Safe update: brain tool-update pi stage $latest; brain tool-update pi check $latest; brain tool-update pi switch $latest"
+	log "Existing sessions keep using their current version. Finish later with: brain tool-update pi finish"
 }
 
 main() {
+	guard_reentry
 	local real_pi
 	if ! real_pi="$(find_real_pi)"; then
 		log "Error: could not find the real pi executable. Set PI_REAL_BIN=/path/to/pi."

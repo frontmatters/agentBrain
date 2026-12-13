@@ -9,7 +9,7 @@
 #   bash uninstall.sh --purge   # also delete vault/events/ runtime state
 set -euo pipefail
 ADDON_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BRAIN="$(cd "$ADDON_DIR/../../.." && pwd)"
+BRAIN="${AGENTBRAIN_DIR:-$(cd "$ADDON_DIR/../../.." && pwd)}"
 # shellcheck source=scripts/lib/vault.sh
 . "$BRAIN/scripts/lib/vault.sh"
 EVENTS="$VAULT_DIR/events"

@@ -8,9 +8,9 @@
 #      - check-addons.sh when system/addons/ is touched
 #      - check-frontmatter.sh when public *.md files are touched
 #
-# The FULL doctor.sh run moved to .githooks/pre-push (and runs inside
-# deploy's validate-install sandbox) — integral validation belongs at the
-# share boundary, not on every commit.
+# The doctor runs at the share boundary, not on every commit: `doctor.sh --fast`
+# in .githooks/pre-push (the full doctor with PUSH_FULL_DOCTOR=1), and the full
+# doctor in release-check, deploy's validate-install sandbox and CI.
 #
 # Skip-escape: COMMIT_SKIP_DOCTOR=1 git commit … (skips layer 2 only;
 # privacy-scan always runs).
@@ -24,9 +24,9 @@ fi
 
 # ── Layer 1.2: owner names in the shipping layer ──
 # privacy-scan catches personal/project context; check-space-boundary catches the
-# passport's `owner` field. Neither catches the other names an owner goes by —
-# aliases, code-root directory names — which is how a client path reached system/
-# unnoticed. Markers come from the passports, so nothing is hardcoded here.
+# passport's `owner` field. This one catches the other names an owner goes by:
+# aliases and code-root directory names. Markers come from the passports, so
+# nothing is hardcoded here.
 if [[ -x scripts/checks/check-nda.sh ]]; then
   scripts/checks/check-nda.sh --system --staged
 fi
@@ -94,7 +94,7 @@ if [[ ${#staged_sh[@]} -gt 0 ]]; then
     # SC2317 is severity `info`, so the line above filters it out. It is worth
     # a second pass on its own: a command placed after the last exit never
     # runs, and a hook that never runs is silent in exactly the same way as
-    # one that passes. That is how the prose gate shipped dead.
+    # one that passes.
     shellcheck --include=SC2317 -S info "${staged_sh[@]}" || fail=1
   fi
 fi
@@ -118,6 +118,13 @@ if [[ -x scripts/checks/check-em-dash.sh ]]; then
   bash scripts/checks/check-em-dash.sh --staged >/dev/null || fail=1
 fi
 
+# Public text never says what a cleanup removed (system/rules.md, Security & Privacy).
+# A warning at commit time; doctor and the release review are the gates.
+if [[ -x scripts/checks/check-signposts.sh ]]; then
+  sp_rc=0; bash scripts/checks/check-signposts.sh --staged || sp_rc=$?
+  if [ "$sp_rc" -eq 1 ]; then echo "pre-commit: reword it neutrally if it points at removed material" >&2; fi
+fi
+
 # Backstop for the moment-of-write hook: a note can also arrive by an import
 # script, a shell redirect, or an agent whose harness runs no hooks at all.
 if [[ -x scripts/checks/check-intake.sh ]]; then
@@ -133,7 +140,7 @@ if [[ "$fail" -ne 0 ]]; then
   echo "" >&2
   echo "✗ pre-commit BLOCKED: fast checks failed (see above)." >&2
   echo "Bypass (use sparingly): COMMIT_SKIP_DOCTOR=1 git commit …" >&2
-  echo "Full validation runs on push (.githooks/pre-push) and in deploy." >&2
+  echo "Push runs doctor --fast; release-check, deploy and CI run the full doctor." >&2
   exit 1
 fi
 echo "pre-commit: fast checks passed." >&2

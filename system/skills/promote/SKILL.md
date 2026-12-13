@@ -29,6 +29,28 @@ bash bin/promote $BRAIN_DIR/vault/skills/yt-digest
 bash bin/demote $BRAIN_DIR/system/integrations/lightpanda.md
 ```
 
+## Experimental artifacts: two uses first
+
+A skill or add-on that carries an `experimental:` block (in its `SKILL.md`, or
+an add-on's `manifest.md`) is promoted only once it proved useful twice:
+
+```yaml
+experimental:
+  since: 2026-10-18
+  uses: [first-study-2026-10-18, second-study-2026-11-02]
+```
+
+- **Fewer than 2 `uses`: stop.** Tell the owner how many uses are recorded and
+  that promotion needs two. Do not promote unless the owner explicitly
+  overrides; only then pass `--allow-experimental`.
+- **On promotion the block is removed**: the artifact graduates and ships
+  without it.
+- Both promote paths enforce this: `bin/promote` (skills and add-ons via the
+  mirror move) and `bash scripts/addons.sh promote <id>` (add-ons, with id
+  regeneration). Each refuses with exit 1 before moving anything.
+- Block and rule: "Experimental skills and add-ons" in `system/skills.md`;
+  the doctor's `check-skill-experimental.sh` flags experiments that wait too long.
+
 ## After every promote/demote: ksc aftercare (MANDATORY)
 
 `bin/promote` is a pure path-swap. The agent executing this skill MUST
@@ -67,3 +89,4 @@ automate the ksc aftercare in `bin/promote` itself (checklist output or
 - `bin/demote` is a symlink to `bin/promote`; the script dispatches on the name it was called by (`$0`)
 - Target paths are computed by stripping one layer prefix and prepending the other
 - `--force` moves an existing target to a central trash directory instead of removing it
+- `--allow-experimental` is the owner's override of the two-uses gate; `test.sh` covers the gate

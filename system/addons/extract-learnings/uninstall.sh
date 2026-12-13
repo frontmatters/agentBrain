@@ -16,7 +16,7 @@ PURGE=0
 bash "$HERE/install.sh" --uninstall
 
 if [ "$PURGE" = "1" ]; then
-  BRAIN="$(cd "$HERE/../../.." && pwd)"
+  BRAIN="${AGENTBRAIN_DIR:-$(cd "$HERE/../../.." && pwd)}"
   # shellcheck source=scripts/lib/vault.sh
   . "$BRAIN/scripts/lib/vault.sh"
   EXTRACTED="$VAULT_DIR/learnings/extracted"

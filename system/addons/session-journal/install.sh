@@ -4,7 +4,10 @@
 # Locale: auto-detected from $LANG, override with AGENTBRAIN_LOCALE=nl|en.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BRAIN_ROOT="$(cd "$HERE/../../.." && pwd)"
+BRAIN_ROOT="${AGENTBRAIN_DIR:-$(cd "$HERE/../../.." && pwd)}"
+
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$BRAIN_ROOT/scripts/lib/agent-dirs.sh"
 LOCAL_CONFIG="$BRAIN_ROOT/vault/sessions/journal-config.json"
 DEFAULT_CONFIG="$HERE/config.default.json"
 
@@ -21,7 +24,7 @@ else
 	echo "• $(t install.sj.config_exists) $LOCAL_CONFIG"
 fi
 
-SETTINGS="$HOME/.claude/settings.json"
+SETTINGS="$(claude_settings_file)"
 if [[ -f "$SETTINGS" ]]; then
 	if grep -q 'session-journal/claude-stop-hook.sh' "$SETTINGS" \
 	  && grep -q 'session-journal/claude-autosave-hook.sh' "$SETTINGS"; then
@@ -35,7 +38,7 @@ else
 	echo "⚠️  no $SETTINGS — Claude Code config missing"
 fi
 
-SLASH="$HOME/.claude/commands/journal.md"
+SLASH="$(claude_commands_dir)/journal.md"
 if [[ -f "$SLASH" ]]; then
 	echo "✓ $(t install.sj.slash_present) $SLASH"
 else

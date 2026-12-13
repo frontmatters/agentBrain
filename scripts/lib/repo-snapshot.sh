@@ -12,10 +12,9 @@
 #   index         a check must not stage here
 #   local config  a check must not configure here
 #   vault addons  a check must not enable or disable an add-on in the real
-#                 vault (the vault/addons/*/enabled markers). A test that ran
-#                 uninstall.sh against the real checkout deleted 35 of them,
-#                 twice, on 2026-10-01; HEAD, index and config only caught the
-#                 hooksPath half of that.
+#                 vault (the vault/addons/*/enabled markers). A test that runs
+#                 uninstall.sh against the real checkout deletes them; HEAD,
+#                 index and config only catch the hooksPath half of that.
 #
 # The three are not equally attributable. HEAD and the index belong to this
 # worktree alone, so a change there happened inside the check. `git config

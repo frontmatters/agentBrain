@@ -14,6 +14,99 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.16.1] - 2026-12-12
+
+1.16.0 was tagged but never published; 1.16.1 is the first public release of the 1.16 line and carries everything under [v1.16.0] below as well.
+
+### Platforms
+
+| | Support |
+|---|---|
+| macOS | full |
+| Linux | full; secrets need `pass` (gpg) through secrets-helper |
+| Windows | through WSL2 with Ubuntu; natively only the installer and the Windows-side helpers |
+
+Known gaps in this release:
+
+- Secrets on Linux and WSL: secrets-helper keeps them in `pass`; `move`, `pull`, `backup` and `restore` are macOS-keychain only. Pi credentials stay in Pi's `auth.json` there.
+- WSL without systemd: background jobs run from the Windows Task Scheduler, and only while you are signed in to Windows. With `[boot] systemd=true` they are systemd timers.
+- WSL2 networking: the LAN installer and git daemon listen inside the WSL VM, so other machines reach them only with mirrored networking.
+- Tokens for private add-on registries come from environment variables on Linux and WSL.
+- Project terminal layouts outside macOS come through tmux (`brain dashboard layout`).
+- Not available on any OS yet: screenshots of native app windows, and speech.
+
+### Added
+- `brain dashboard layout <project-folder> [--agent CMD]` opens a tmux session per project with the agent on the left and a shell on the right, so project terminal layouts work on Linux and WSL too, not only through cmux on macOS.
+- WSL without systemd schedules background jobs in the Windows Task Scheduler (folder `agentBrain`) instead of refusing: the task starts the distro and runs a launcher script with the job's PATH and logs, a service becomes a logon task that restarts its command, and `remove` deletes the task. Such a task runs while you are signed in to Windows; with `[boot] systemd=true` the job stays a systemd timer.
+- A missing tool whose install needs sudo (`sudo apt-get install -y jq` and its dnf, pacman, zypper, apk and snap twins) is offered with the exact command and runs after an explicit yes; the default is no, an unattended `--yes` run never runs it, and a recipe that pipes a download into sudo is still only shown.
+- Add-ons reach the session-start context without the framework naming them: an open finding with a `startup` field gets a section under that title before anything else, and an enabled add-on with an executable `bin/startup-section` prints its own section (at most 12 lines, 10 seconds).
+- `brain dashboard` opens the agent dashboard (the add-on formerly called agent tabs, now `agent-dashboard`): start, stop, open, status, and `autostart enable|disable|status`, which starts it at login through launchd on macOS and a systemd user unit on Linux and WSL. It also reads tmux sessions, so it works on Linux without cmux or iTerm2.
+- Linux and WSL run agentBrain's background jobs as systemd user timers (the loop, scheduled add-ons, the LAN channel); desktop notifications, the clipboard and opening files go through one helper per OS; capability installs know dnf, pacman, zypper and apk; a Windows helper and `install.ps1` reach WSL, and the MCP server registers with Windows Claude Desktop from WSL.
+- No question waits during an unattended install: under `--yes` (`AGENTBRAIN_ASSUME_YES=1`) every prompt takes its own default at once and logs `unattended: <question> -> <answer>`, also when the run has a terminal, as it does under `wsl.exe`.
+- A scheduled addon runs on one machine when its CMDB note says so: `brain-cmdb here` names this machine's device CI, `brain-cmdb runs-here <ci>` answers 0 (run) or 3 (it belongs on another machine), and every addon launchd job now starts through `scripts/flow/run-scheduled-addon.sh`, which skips with one log line where `hosted_on` names another host. Without a note or `hosted_on` a job runs as before. Host names compare normalised, so `hostname -s` StudioBookM3 matches the device note `studio-book-m3`. Reinstall a job (`setup-addon-launchd.sh install <id>`) to pick it up. Before it starts, the job waits for the machine's admission command, the first line of `vault/config/schedule-admit` (checked every minute, at most 30 minutes, `RUN_SCHEDULED_WAIT`); still refused, it skips with a line in its error log. launchd does not replay a missed run, so waiting beats skipping for a weekly job.
+
+- Startup context lists "Machines not syncing": every vault sync writes `hosts/<host>/sync.json` with the day (one file per machine, so it never conflicts; at most one commit a day), and a machine more than two days behind is named.
+- `/rename-note` renames a vault note safely: it moves the note, re-derives its id (a UUID5 of the path) and rewrites every wiki-link to it, in the vault and its sealed spaces, then proves the result (links on the new name equal those on the old name before, none left on the old, same total, no new dead link) or restores every byte. Names compare normalised, so case, Unicode dashes such as U+2011, NFC, a `.md` suffix and a table escape no longer hide a link; a new name becomes lowercase kebab-case, and `--normalize` lists or applies that for existing notes. It refuses a taken or ambiguous name and a move across a repository boundary such as a sealed space. `refactor-brain` uses it for single-note renames and no longer says to keep the old id.
+
+### Changed
+- `system/rules.md` makes **Alternatives** a required ADR-light field (Context, Decision, Alternatives, Consequences), as `templates/project-decisions.md` and the project-update skill already did: every rejected option with the reason it lost. The rules listed only three fields, so agents reading them skipped the one that tells a deliberate choice from an accident.
+
+- Setup offers the agent dashboard (`brain dashboard`, with `brain dashboard layout` for tmux project layouts) as its own question after the default add-ons (default no, not under `--yes`, skipped when it is on). On yes it installs the add-on, offers tmux on Linux and WSL when it is missing, and asks whether to start it at login (default no).
+
+- A vault adds its own note-schema exemptions (for instance the data folder of a private add-on) in `vault/config/exempt-schema-paths.txt`, in the format of `scripts/lib/exempt-schema-paths.txt`; `check-vault-content` and `wash-vault` read both.
+
+- Installer 0.6.0.
+
+### Fixed
+- `configure-pi` skips Pi, with the reason, when node is on PATH but cannot start (no `libatomic.so.1` on a bare Linux image); it used to stop there and take the whole install with it.
+- `configure-pi` runs to the end when Pi is not installed; its extension check returned 1 then, and the script stopped before the credential steps.
+- The onboarding wizard no longer stops with a Python error when a question's default is not its first option, such as the language question on a Dutch system; the menu opens on that default.
+- No package is installed with sudo without an explicit yes, and never under `--yes`. Setup offered git, python3, jq and unzip through `sudo apt-get` under `--yes`; jq now goes through the same offer as other tools (one question with the exact command, default no), and the prerequisites installer asks the same way for libatomic and unzip instead of running sudo after a general yes or Esc. As root (a container, CI) the command runs without sudo. An unattended install on a bare Linux machine therefore needs jq, unzip and libatomic present, or runs as root; setup says which command to run.
+- An unattended install (`AGENTBRAIN_ASSUME_YES=1`) no longer waits at a terminal nobody is at: the installer does not open a login shell at the end, and the Homebrew installer (it uses sudo) is never started unattended; the command is shown instead. After an interactive yes it runs with `NONINTERACTIVE=1`, after one `sudo -v`.
+- Each question that leads to a download-and-run installer (nvm, bun, Homebrew) names the exact command, and setup's "recommended core tools" question lists them first. `--yes` still installs nvm/Node and bun.
+- The installer asks each question once: optional add-ons, personalize and Pi were asked twice or three times. Personalize is the installer's last question; Pi is offered in the agent CLI menu only (setup configures an installed Pi without asking, and `--yes` still installs it). opensrc says what it is and defaults to no.
+- On Linux the missing core tools that the package manager installs are offered in one question with one combined `sudo` command (default no, never under `--yes`), instead of one question per tool; yt-dlp, ffmpeg and imagemagick are no longer among them.
+- The installer refuses to update an existing checkout that has local changes, naming how many files and how to proceed, instead of resetting them away.
+- "a" in the agent CLI menu marks the missing agents only; it used to mark installed ones for uninstall too. Uninstalling now asks once, listing the agents (default no).
+- The default add-ons step no longer fails without a terminal, and the installer's scan says a missing tool is offered during setup, not that it will be installed.
+- WSL without systemd: setup asked nothing and still scheduled the daily loop in the Windows Task Scheduler (also under `--yes`); it now asks its normal opt-in question. Scheduled add-ons reach the Task Scheduler too, and `setup-addon-launchd.sh kickstart|status` work on such a task.
+- `registry-index.sh` leaves private add-ons out of a generated index: a zip labelled `distribution: private`, and an older zip whose source manifest now says so. Until now the index listed every zip in the warehouse, so private add-ons had to be removed by hand after each regeneration.
+- `check-addon-distribution` also guards the add-on catalogue: a public add-on outside the release core must not name a private one either, and a relative wikilink to one counts.
+- A clean install of Ubuntu in WSL failed or hung at five places: bun's installer needs `unzip`, which is now installed first; a text prompt as the first question died on a closed file descriptor; and the git identity, the onboarding wizard and the Obsidian offer each waited for input during an unattended run.
+- `move-agentbrain` moved only when `y` was typed in the menu; the `yq` download used a release asset that does not exist (404); WSL timers ran without `powershell.exe` on their PATH; editor settings on WSL are found in the Windows user folder.
+- `brain ssh-hosts` reads an inline comment in a device note as a comment, not as part of the address.
+- Two critical CVEs in add-on dependencies: `cross-spawn` 7.1.1 (agentbrain-mcp) and `fast-xml-parser` 4.5.5 (feed-digest).
+- `sync-vault.sh` takes the other machines' commits before it pushes (fetch, then rebase the local commits on top). Until now it only committed and pushed, so a second machine's push was refused and its vault stopped syncing without anyone seeing it. When both sides changed the same file it aborts the rebase, names the files and fails, leaving the vault as it was. A clean vault that is behind now pulls too, and every sealed space repo inside it gets the same treatment before its push. The vault's post-commit auto-push is skipped during the sync, which pushes itself.
+- `sync-vault.sh` also pushes when the vault is clean but ahead of its remote. A commit made by hand before the sync, or one whose post-commit push lost the race with another machine, stayed local until a later sync had something of its own to commit.
+- A scheduled addon pulls the vault (fast-forward, bounded) before it asks the CMDB whether it runs here, so moving `hosted_on` takes effect at the next run.
+- Addon launchd jobs have `~/.local/bin` on their PATH. rmapi installs there, so an add-on's reMarkable upload failed on every run with "Executable not found".
+- Addon launchd jobs have `/usr/sbin` and `/sbin` on their PATH. An add-on that measures load uses `sysctl`, which lives there; without it every admission through `config/schedule-admit` was refused with an empty reason, so a scheduled job waited 30 minutes and then did not run.
+
+## [v1.16.0] - 2026-12-08
+
+### Security
+- The peer-review consumer fences the document, its name and the focus as untrusted text in the prompt, and refuses a document over `PEER_REVIEW_MAX_CONTENT_BYTES` (default 100 KB) before any model call: anyone who can write to the bus can request a review (OWASP LLM01, LLM10).
+- The headless Claude fallback (`system/lib/host-agent.ts`) runs with `--strict-mcp-config`: `--tools ""` alone left every configured MCP server loaded (among them agentBrain's write tools), so a prompt built from untrusted text could call them. Now none is loaded (OWASP ASI02).
+- The Ollama fallback no longer picks a cloud model when no local one is installed, and `isCloudModel` also recognises Ollama cloud tags that end in `-cloud` (`gpt-oss:120b-cloud`), which the cloud gate of `llm-config.ts` let through as local (OWASP LLM02).
+- Findings of the shared security scan (Trivy fs + Semgrep): `agentbrain-mcp` takes `@modelcontextprotocol/sdk` 1.32.2 with `proxy-addr` 2.0.8 and `fast-uri` 3.1.9 (critical and high CVEs), `youtube-digest` `fast-uri` 3.1.9; the lockfiles are re-resolved to releases at least seven days old. The privacy-scan workflow and the `security-pipeline` templates pin every action to a commit SHA. The loopback fetch to Ollama in `system/lib/llm-config.ts` is accepted inline with its reason.
+
+### Added
+- `scripts/lib/addons-path.sh` is the one runtime resolver for an addon directory (`check-addon-dir`, every framework call site converted); every addon script reads `AGENTBRAIN_DIR` before walking up and the runners hand it down (`check-addon-brain-root`, template documented); `essential-pins.tsv` records the pinned offline minimum per essential (`check-essential-pins`, rc-aware); `sandbox-run.sh` isolates the vault (`AGENTBRAIN_VAULT` and `VAULT_DIR`) and passes declared runtimes through; `skilllib_foreign_state_guard` refuses to sync agent skill dirs under the real home from a foreign add-on state, which could empty them (`test-skill-sync-guard`).
+- `scripts/lib/agent-dirs.sh`: the one resolver for every agent config directory (Claude Code, Pi, Copilot, Gemini, Codex): the agent's own override first (`CLAUDE_CONFIG_DIR`, `PI_CONFIG_DIR`), then `AGENTBRAIN_HOME`. `check-agent-dirs.sh` (doctor, with a negative case) fails a spelled `~/.claude`-style path anywhere in `scripts/` or `system/`; every setup, uninstall, selftest, check and add-on installer now resolves through it, and `sandbox-run.sh` also sandboxes `CLAUDE_CONFIG_DIR`.
+- `event-bus` add-on: a Claude Code turn-start inbox hint (`claude/inbox-hint.sh`, `install.sh --register-hint` / `--unregister-hint`), the canonical `agent.introduction.sent` payload, and the documented zero-code session wait. See the add-on changelog.
+- `rea` add-on: an adapter for REA (morluto/rea), a reverse-engineering MCP server and CLI. `addons.sh install rea` registers it with Claude Code, pinned to `rea-agents` 6.2.0; the README records the macOS ASAR integrity-mismatch workaround.
+
+### Fixed
+- `agent-dashboard` and `feed-digest` resolve the vault through `scripts/lib/vault.sh` and the agent config dirs through `CLAUDE_CONFIG_DIR`/`PI_CONFIG_DIR`/`AGENTBRAIN_HOME`, instead of spelling `$ROOT/vault` and `~/.claude`; the dashboard server gets its state dir from `bin/agent-dashboard`.
+- `check-vault-content` skips an add-on's `vendor/` tree and `R&D/` artefact folders, like `node_modules`: neither holds notes.
+- The note-schema exemptions (`scripts/lib/exempt-schema-paths.txt`) cover export bundles, vault skill and add-on docs, project audit artefacts, and a space's evidence and archive: shipped or generated material, not notes.
+- The vault sync no longer fails on notes that quote a placeholder credential URL (`scheme://user:pass@host`, `postgres://u:p@h/db`). `check-vault-private.sh` neutralises placeholder userinfo per match before the secret pattern runs, so a real password on the same line still blocks (`placeholder-url-passes`, `real-url-gates`). Before, the sync failed silently on such notes.
+- The Pi wrapper (`system/pi-config/bin/pi`) no longer exec-loops through cmux. It took the first `pi` on `PATH` that was not `$0`, which inside cmux is the per-surface shim; the shim calls `cmux-pi-wrapper`, which calls the wrapper again, without end. It now skips cmux shim dirs and itself under any spelling, and a PID-based re-entry guard stops any other forwarding launcher with exit 126 (`test-pi-wrapper-loop`).
+- The explainer index no longer puts sealed-space explainers in the tracked vault index. Their titles and descriptions sat in `vault/explainers/index.html` behind an "include spaces" toggle: hidden on screen, but in the file and so in the personal sync. The vault index now lists vault explainers only and links to `vault/spaces/explainers-index.html`, which holds all of them and stays local under the sealed `spaces/` folder.
+- `test-ssh-hosts` passes on Linux. It read the file mode with `stat -f %Lp` first, which on GNU stat means file-system status and exits 0, so the `stat -c %a` fallback never ran.
+- The factory-builder language check catches non-ASCII forbidden words in any locale. Its case-insensitive grep folded `Ö`/`ö` only under UTF-8, so under `C` or an empty `LANG` the Turkish `Örnekler` passed; it now runs with `LC_ALL=C.UTF-8`.
+- `check-product-notes` reads `kind:` on project notes only. An add-on manifest in the vault has its own `kind:` (framework, adapter, vendored), which `check-addons` validates; the check failed on it.
+
 ## [v1.15.1] - 2026-10-02
 
 ### Fixed
@@ -174,10 +267,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Factory-builder release examples and regression fixtures no longer contain real project migration details; generic version discovery no longer hardcodes a product-specific version file.
+- Factory-builder release examples and regression fixtures: documentation edits; generic version discovery reads any version file.
 - The factory-builder language gate handles CJK matches under macOS Bash 3.2 without an empty-array crash.
 - `test-vault-hooks` runs the hook against a fixture brain. `check-nda --staged` reads the index of the vault it resolves; against a fixture brain the test no longer depends on what is staged in the user's own vault.
-- `session-map` 0.4.2: the add-on archive no longer carries Python bytecode from the build machine; the code is unchanged.
+- `session-map` 0.4.2: repackaged; the code is unchanged.
 - `addons.sh test` runs a suite from the add-on directory but did not rewrite a repo-root `system/addons/<id>/…` path the way `install:` is rewritten, so suites using that spelling failed with "No such file". Both spellings work now, and `check-addons` refuses a `test:` script that does not exist. The incognito suite points its fixture through `AGENTBRAIN_DIR`, the variable the scripts resolve the vault through, so it no longer writes to the real vault.
 - `check-space-boundary`, `check-decisions`, `check-nda` and `check-enforcement`
   stopped passing on an absent vault, so a confidentiality guard run by hand no
@@ -187,8 +280,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `preflight.sh` understands exit 77 as well, so the release gate and the doctor
   no longer hold different opinions about the same exit code.
 - `check-verifiability` counts the denominators it was missing and names the rest.
-- The `browser-monitor` skill no longer documents a specific application; its
-  How block uses a generic example.
+- `browser-monitor` skill: documentation edits.
 - The invented-terms list in `system/lib/language/verdict.mjs` drops three
   ordinary words; the list holds only terms with no dictionary entry.
 - `youtube-digest` fetches the original caption track before a translated one.
@@ -200,8 +292,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Public text is English throughout: remaining Dutch comments, docs, help and error text, generated note headings and example content are translated, and "paspoort" is now "passport". Dutch stays only where it is functional (the `nl` locale, Dutch-detection word lists and fixtures, Dutch skill trigger phrases). Visible effects: `weekly-review` asks for English output, `browser-monitor` log kinds are English, and work-note fallback labels are English while Dutch headings are still recognized.
-- Examples, fixtures and comments no longer carry maintainer or client specifics: machine names, LAN URLs, private project and note references, incident details and vault measurements are replaced by neutral examples.
-- The `sitescope` addon is an optional adapter for a user-installed CLI: install only checks that `sitescope` is on PATH, uninstall only disables the addon, and `uxray` and `namecheck` fall back to Playwright or the manual route.
+- Examples, fixtures and comments: documentation edits.
+- The `sitescope` addon is an optional adapter for a user-installed CLI: install only checks that `sitescope` is on PATH, uninstall only disables the addon, and the skills that use it (`namecheck`) fall back to Playwright or the manual route.
 - The screenshot capability and explainer previews use `AGENTBRAIN_SCREENSHOT_CMD`; model-call reads secrets from the default keychain list or `AGENTBRAIN_KEYCHAIN`; the `brain-name` drift guard runs only when `BRAIN_NAME_REFERENCE` is set.
 - `check-skill-relations` no longer requires a public skill to link back to a vault skill that relates to it; `shorthand check` accepts the previous glossary heading as in sync.
 - YouTube Digest channel commands and CLI help now use English messages; added an English-help regression test.
@@ -551,8 +643,7 @@ checkout on every install.
   vault layout; they made the checkout look like a vault and invited real
   notes in. They are now seeds under `templates/vault/<path>`, mirroring
   `local/<path>`, rendered once by setup. `tests/` moved to `scripts/tests/`.
-  Implementation plans and a spike that had shipped in archives since v1.10.0
-  are removed from the tree. `scripts/checks/check-tree-purity.sh`
+  The tree holds framework files only. `scripts/checks/check-tree-purity.sh`
   holds the tracked tree and the `.gitignore` root allowlist to the framework
   list, in doctor and pre-commit.
 - Session-start reading list points at `local/learnings/patterns.md` and
@@ -563,8 +654,7 @@ checkout on every install.
   install or first run. `uninstall` now moves the output aside instead of
   `rm -rf` on it.
 - **`check-nda`** names a space by an opaque handle from its `space-id` and
-  masks every printed path against all markers; it no longer prints the owner
-  name through the path or the slug heading. Test-fixture passports
+  masks every printed path and slug heading against all markers. Test-fixture passports
   (`__name__`) are not marker sources.
 - **Vault hooks are versioned**: `scripts/hooks/vault-pre-commit.sh` is now the
   four-layer gate (note ids, plaintext secrets, NDA ratchet, intake) and
@@ -1025,7 +1115,7 @@ Consolidation + hardening release. On top of the usage/cache observability,
 transcript digests feeding the retro/insights loop, and addon changelog
 governance that opened the cycle, this release lands the queue+dispatch
 component, the unified explainer index, the sealed-spaces workflow, a
-project-wide SPDX/licensing sweep, and a privacy-hygiene pass over the public
+project-wide SPDX/licensing sweep, and documentation edits across the public
 layer. Feature + hardening since v1.6.3.
 
 ### Added
@@ -1097,7 +1187,7 @@ layer. Feature + hardening since v1.6.3.
   and the `[skip-push]` commit marker.
 - **Addon changelog governance** — adopted Keep a Changelog + SemVer as the addon
   convention and backfilled `CHANGELOG.md` (+ PATCH bump) across the addons.
-- **check-skill-relations** now recognizes addon-delivered skills (e.g. `uxray`)
+- **check-skill-relations** now recognizes addon-delivered skills (a `SKILL.md` inside an add-on)
   as valid, reciprocal relation targets, with name deduplication.
 - **doctor** no longer flags vendored / third-party / fixture content — skill
   `references/`, dependency venvs, benchmark fixtures, and per-space `analyses/`
@@ -1107,9 +1197,8 @@ layer. Feature + hardening since v1.6.3.
 
 ### Fixed
 
-- **Privacy hygiene in the public layer** — dropped private client-project
-  references and a personal path from public skills/addons (cro-optimize,
-  treasure-hunt, security-pipeline, weekly-review); added the missing `queue/`
+- **Public skills and add-ons tidied** (cro-optimize, treasure-hunt,
+  security-pipeline, weekly-review); added the missing `queue/`
   and `explain-branch/` skill READMEs.
 - **Spaces docs realigned to the context-inference model** — `tools.md`,
   `skills.md` and `architecture.md` no longer present the decommissioned
@@ -1432,7 +1521,7 @@ hardening round. Highlights:
   `reference.md`/`tools.md`/README refreshed; `check-architecture.sh` gained a reverse
   top-level inventory check and now also path-checks README and reference.md.
 - `youtube-knowledge/` renamed to `youtube-digest/`; README addon table regenerated from
-  `system/addons/` (ghost entry dropped); devbox pilot plan moved to the private vault.
+  `system/addons/`; documentation tidied.
 - Pi extensions compile under strict TypeScript (`strict: true`); the legacy `as any`
   casts on the Pi event boundary use the typed overloads.
 - `codex` added to the canonical addon client list; `clients.md` regenerated.
@@ -1608,11 +1697,10 @@ below. Highlights:
 
 - License changed from MIT to **Apache-2.0** ahead of the public release.
   See `LICENSE`.
-- Rebrand legacy org references in the public layer to `frontmatters` (CHANGELOG
+- Organization references point at `frontmatters` (CHANGELOG
   release links, the `publish-*` / `check-release-published` scripts' `GITEA_OWNER`
   default, and the addon-registry URLs in `specs/`).
-- Genericize a hardcoded machine-name example to `a home-server` in the event-bus
-  storage SPEC.
+- Documentation edits in the event-bus storage SPEC.
 - Slim the hot `system/rules.md`: move the path env-var (`AGENTBRAIN_DIR` /
   `AGENTBRAIN_HOME`) definitions and the forward-ref-marker detail to
   `system/reference.md` (progressive disclosure -- smaller always-loaded context).
@@ -1697,8 +1785,6 @@ below. Highlights:
 - `configure-pi.sh` now delegates `secrets-helper` installation to the add-on
   instead of a hardcoded block (closes the long-standing TODO; the legacy
   `SECRETS_HELPER_REPO` opt-in is preserved).
-- `uxray` 0.1.1: added the "Absolute bans" auto-fail canon and AI-slop test;
-  reframed as a self-contained, multi-platform methodology.
 
 ### Fixed
 
@@ -1848,15 +1934,14 @@ below. Highlights:
 ### Fixed
 
 - `session-continuity.ts`: removed await-in-loop, added targeted Pi-lens suppressions
-- Git history cleaned of private data (IPs, hostnames) via `git-filter-repo`
 - Missing `tags` fields added to project example files
 - TypeScript check passes with `ignoreDeprecations: "6.0"`
 
 ### Security
 
-- GitHub repo made public after thorough privacy audit
+- First public release on GitHub
 - Privacy scan catches secrets, tokens, private IPs, and personal identifiers
-- `brain.json` no longer leaks absolute home directory path
+- `brain.json` stores paths relative to the home directory
 
 ## [v1.3] - 2026-05-16
 

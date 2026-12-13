@@ -11,6 +11,10 @@ set -euo pipefail
 # Tools (npm/node/bun) live in user-scoped installs — load them before probing.
 # shellcheck disable=SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/_toolpaths.sh"
+# shellcheck source=lib/addons-path.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/addons-path.sh"
+# shellcheck source=lib/agent-dirs.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/agent-dirs.sh"
 # shellcheck source=scripts/agentbrain-pointer.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/agentbrain-pointer.sh"
 
@@ -133,7 +137,7 @@ fi
 
 # Claude — remove ONLY our block; anything the user wrote below it stays.
 # Detection matches the removal pattern (^##? agentBrain), covering the legacy h1 marker too.
-CLAUDE_MD="$AGENT_HOME/.claude/CLAUDE.md"
+CLAUDE_MD="$(claude_rules_file)"
 if [[ -f "$CLAUDE_MD" ]] && grep -qE '^##? agentBrain|^<!-- agentBrain:begin -->' "$CLAUDE_MD" 2>/dev/null; then
 	remove_pointer_block "$CLAUDE_MD"
 	log_removed "Claude pointer (~/.claude/CLAUDE.md)"
@@ -193,7 +197,7 @@ PY
 done
 
 # Copilot CLI — pointer appended to ~/.copilot/copilot-instructions.md; remove only our block.
-COPILOT_CLI_INSTRUCTIONS="$AGENT_HOME/.copilot/copilot-instructions.md"
+COPILOT_CLI_INSTRUCTIONS="$(copilot_instructions_file)"
 if [[ -f "$COPILOT_CLI_INSTRUCTIONS" ]] && grep -qE '^##? agentBrain|^<!-- agentBrain:begin -->' "$COPILOT_CLI_INSTRUCTIONS" 2>/dev/null; then
 	remove_pointer_block "$COPILOT_CLI_INSTRUCTIONS"
 	log_removed "Copilot CLI pointer (~/.copilot/copilot-instructions.md)"
@@ -344,7 +348,7 @@ PY
 fi
 
 # Gemini CLI — remove only our block (same helper as the other pointer files).
-GEMINI_MD="$AGENT_HOME/.gemini/GEMINI.md"
+GEMINI_MD="$(gemini_rules_file)"
 if [[ -f "$GEMINI_MD" ]] && grep -qE '^##? agentBrain|^<!-- agentBrain:begin -->' "$GEMINI_MD" 2>/dev/null; then
 	remove_pointer_block "$GEMINI_MD"
 	log_removed "Gemini CLI pointer (~/.gemini/GEMINI.md)"
@@ -367,7 +371,7 @@ echo -e "${YELLOW}Manual${NC}  Cursor: remove agentBrain rules from Settings > R
 
 # ── 2. Remove Pi symlinks ──────────────────
 
-PI_AGENT="$AGENT_HOME/.pi/agent"
+PI_AGENT="$(pi_agent_dir)"
 PI_LINKS=(
 	"${PI_AGENT}/extensions"
 	"${PI_AGENT}/skills"
@@ -444,7 +448,7 @@ done
 # that point into the brain's skill trees; never touch the user's own skills. The skill
 # content itself lives in the brain (system/skills, vault/skills) and is preserved.
 removed_skills=0
-for skills_dir in "$AGENT_HOME/.claude/skills" "$AGENT_HOME/.copilot/skills"; do
+for skills_dir in "$(claude_skills_dir)" "$(copilot_skills_dir)"; do
 	[[ -d "$skills_dir" ]] || continue
 	for link in "$skills_dir"/*; do
 		[[ -L "$link" ]] || continue
@@ -507,7 +511,8 @@ fi
 if [ "${#ENABLED_ADDONS[@]}" -gt 0 ]; then
 	echo "Tearing down ${#ENABLED_ADDONS[@]} enabled addon(s)…"
 	for _addon_id in "${ENABLED_ADDONS[@]}"; do
-		_addon_script="${VAULT}/system/addons/${_addon_id}/uninstall.sh"
+		# The ids came from $VAULT's state; resolve their scripts in that same brain.
+		_addon_script="$(ADDONS_STATE="${VAULT}/vault/addons" ADDONS_REGISTRY="${VAULT}/system/addons" addon_dir "$_addon_id")/uninstall.sh"
 		if [ -f "$_addon_script" ]; then
 			bash "$_addon_script" 2>/dev/null || echo -e "${YELLOW}WARN${NC}  ${_addon_id}/uninstall.sh exited non-zero (continuing)" >&2
 			log_removed "Addon ${_addon_id} (own uninstall.sh)"
@@ -523,48 +528,80 @@ else
 	log_skip "No enabled addons to tear down"
 fi
 
-# ── 4c. launchd cleanup (macOS only) ─────────
-# Remove the main loop job and any per-addon scheduled jobs.
+# ── 4c. Background jobs (launchd on macOS, systemd --user on Linux/WSL) ─────
+# Every job setup or an add-on installed: the daily loop, the LAN jobs, scheduled
+# add-ons, the guards' watch, the agentBrain Harness login service and the
+# agent-dashboard autostart. The owning script disables its own job first; a
+# sweep then removes whatever is left under our prefixes (launchd: local.agentbrain.*,
+# dev.agentbrain.*, com.agentbrain.*; systemd: agentbrain-*), so a job whose add-on
+# was disabled or deleted does not outlive the install.
+#
+# launchctl and systemctl --user act on the real user session whatever HOME says,
+# while AGENT_HOME may be a sandbox. So a job is only touched when its plist or
+# unit file exists under AGENT_HOME. A job that is merely loaded is left alone: a
+# run with HOME pointed at a throwaway dir would otherwise unload the real jobs.
+
+_abh_autostart="${VAULT}/scripts/setup/setup-abh-autostart.sh"
+_dashboard_bin="$(ADDONS_STATE="${VAULT}/vault/addons" ADDONS_REGISTRY="${VAULT}/system/addons" addon_dir agent-dashboard)/bin/agent-dashboard"
+
+# _owned_disable <file-under-AGENT_HOME> <label-for-log> <command...>: run the
+# owning script's disable when its job file is here; log once either way.
+_owned_disable() {
+	local file="$1" what="$2"; shift 2
+	if [ -f "$file" ]; then
+		AGENTBRAIN_HOME="$AGENT_HOME" "$@" >/dev/null 2>&1 || true
+		log_removed "$what"
+	fi
+}
 
 if [ "$(uname)" = "Darwin" ]; then
-	_LOOP_LABEL="dev.agentbrain.loop"
-	_LOOP_PLIST="${AGENT_HOME}/Library/LaunchAgents/${_LOOP_LABEL}.plist"
-	# launchctl state is machine-global while AGENT_HOME may be a sandbox: only
-	# consult launchctl for the real home, or a sandboxed uninstall would boot
-	# out the user's LIVE loop job whose plist lives outside AGENT_HOME.
-	if [ -f "$_LOOP_PLIST" ] || { [ "$AGENT_HOME" = "$HOME" ] && launchctl list 2>/dev/null | grep -q "$_LOOP_LABEL"; }; then
-		launchctl bootout "gui/$(id -u)/${_LOOP_LABEL}" 2>/dev/null || true
-		rm -f "$_LOOP_PLIST"
-		log_removed "launchd job: ${_LOOP_LABEL}"
-	else
-		log_skip "launchd job: ${_LOOP_LABEL}"
-	fi
+	_LA="${AGENT_HOME}/Library/LaunchAgents"
+	_owned_disable "${_LA}/com.agentbrain.harness.web.plist" "launchd job: com.agentbrain.harness.web" \
+		bash "$_abh_autostart" disable
+	[ -f "$_dashboard_bin" ] && _owned_disable "${_LA}/com.agentbrain.agent-dashboard.plist" \
+		"launchd job: com.agentbrain.agent-dashboard" bash "$_dashboard_bin" autostart disable
+	_owned_disable "${_LA}/dev.agentbrain.loop.plist" "launchd job: dev.agentbrain.loop" \
+		bash "${VAULT}/scripts/setup/setup-launchd-loop.sh" --uninstall
 
-	# The two LAN jobs of a factory host (git daemon, lan-install), rendered by
-	# setup-launchd-lan.sh. Same sandbox rule as the loop job above.
-	for _lan_label in dev.agentbrain.git-daemon dev.agentbrain.lan-install; do
-		_lan_plist="${AGENT_HOME}/Library/LaunchAgents/${_lan_label}.plist"
-		if [ -f "$_lan_plist" ] || { [ "$AGENT_HOME" = "$HOME" ] && launchctl list 2>/dev/null | grep -q "$_lan_label"; }; then
-			launchctl bootout "gui/$(id -u)/${_lan_label}" 2>/dev/null || true
-			rm -f "$_lan_plist"
-			log_removed "launchd job: ${_lan_label}"
-		else
-			log_skip "launchd job: ${_lan_label}"
-		fi
-	done
-
-	# Per-addon scheduled jobs: glob ALL local.agentbrain.*.plist files. Iterating
-	# only enabled addons would miss a job whose addon was disabled after scheduling.
-	for _addon_plist in "${AGENT_HOME}/Library/LaunchAgents"/local.agentbrain.*.plist; do
+	# Per-addon scheduled jobs through their own script; it knows the label.
+	for _addon_plist in "${_LA}"/local.agentbrain.*.plist; do
 		[ -f "$_addon_plist" ] || continue
 		_addon_label="$(basename "$_addon_plist" .plist)"
-		_addon_id="${_addon_label#local.agentbrain.}"
-		if ! bash "${VAULT}/scripts/setup/setup-addon-launchd.sh" uninstall "$_addon_id" 2>/dev/null; then
-			# Fallback for orphaned plists the addon tooling no longer knows about.
-			launchctl bootout "gui/$(id -u)/${_addon_label}" 2>/dev/null || true
-			rm -f "$_addon_plist"
-		fi
-		log_removed "launchd job: ${_addon_label}"
+		_owned_disable "$_addon_plist" "launchd job: ${_addon_label}" \
+			bash "${VAULT}/scripts/setup/setup-addon-launchd.sh" uninstall "${_addon_label#local.agentbrain.}"
+	done
+
+	# Sweep: the LAN jobs (setup-launchd-lan.sh), the guards' watch, and anything an
+	# owner script above could not remove (an add-on that no longer exists).
+	for _plist in "${_LA}"/local.agentbrain.*.plist "${_LA}"/dev.agentbrain.*.plist "${_LA}"/com.agentbrain.*.plist; do
+		[ -f "$_plist" ] || continue
+		_label="$(basename "$_plist" .plist)"
+		launchctl bootout "gui/$(id -u)/${_label}" 2>/dev/null || true
+		rm -f "$_plist"
+		log_removed "launchd job: ${_label}"
+	done
+elif [ "$(uname)" = "Linux" ]; then
+	# shellcheck source=lib/systemd-user.sh
+	. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/systemd-user.sh"
+	_UD="$(AGENTBRAIN_HOME="$AGENT_HOME" sdu_unit_dir)"
+	_owned_disable "${_UD}/agentbrain-harness-web.service" "systemd unit: agentbrain-harness-web" \
+		bash "$_abh_autostart" disable
+	[ -f "$_dashboard_bin" ] && _owned_disable "${_UD}/agentbrain-agent-dashboard.service" \
+		"systemd unit: agentbrain-agent-dashboard" bash "$_dashboard_bin" autostart disable
+	_owned_disable "${_UD}/agentbrain-loop.timer" "systemd unit: agentbrain-loop" \
+		bash "${VAULT}/scripts/setup/setup-launchd-loop.sh" --uninstall
+	for _timer in "${_UD}"/agentbrain-addon-*.timer; do
+		[ -f "$_timer" ] || continue
+		_unit="$(basename "$_timer" .timer)"
+		_owned_disable "$_timer" "systemd unit: ${_unit}" \
+			bash "${VAULT}/scripts/setup/setup-addon-launchd.sh" uninstall "${_unit#agentbrain-addon-}"
+	done
+	# Sweep: the guards' watch and anything left (sdu_remove disables, stops, deletes).
+	for _f in "${_UD}"/agentbrain-*.service "${_UD}"/agentbrain-*.timer; do
+		[ -f "$_f" ] || continue
+		_unit="$(basename "${_f%.*}")"
+		AGENTBRAIN_HOME="$AGENT_HOME" sdu_remove "$_unit" >/dev/null
+		log_removed "systemd unit: ${_unit}"
 	done
 fi
 

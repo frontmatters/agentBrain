@@ -48,13 +48,26 @@ rm -rf "$OUT" "$OUT.tar.gz" "$OUT.sha256" "$OUT-manifest.json"
 mkdir -p "$OUT"
 # --no-recursion matters: a tracked directory/symlink must not pull its
 # untracked children into the artifact. Git supplies the tracked file list.
+# Anchored excludes ("./README.md", "./*.sh") are applied here, not by tar: the file list
+# comes from git ls-files as "README.md", without "./", and only BSD tar matched an
+# anchored --exclude against it. GNU tar did not, so on Linux the root files landed in
+# the artifact. An anchored pattern matches a path at the same depth
+# from the source root; "*" never crosses "/". Bare patterns stay with tar.
+# TRACKED_TAR_ANCHORED: newline-separated anchored patterns, "./" already stripped.
 tracked_tar() {
   local source="$1" destination="$2"; shift 2
   git -C "$source" ls-files -z --cached | python3 -c '
-import os,sys
+import os,sys,fnmatch
 root=sys.argv[1]
+anch=[a for a in os.environ.get("TRACKED_TAR_ANCHORED","").split("\n") if a]
+def excluded(rel):
+ parts=rel.split("/")
+ for a in anch:
+  ap=a.split("/")
+  if len(ap)==len(parts) and all(fnmatch.fnmatchcase(x,y) for x,y in zip(parts,ap)): return True
+ return False
 for p in sys.stdin.buffer.read().split(b"\0"):
- if p and os.path.lexists(os.path.join(os.fsencode(root), p)):
+ if p and os.path.lexists(os.path.join(os.fsencode(root), p)) and not excluded(os.fsdecode(p)):
   sys.stdout.buffer.write(p+b"\0")' "$source" |
     tar -C "$source" --no-recursion --null "$@" -T - -cf - | tar -C "$destination" -xf -
 }
@@ -93,11 +106,17 @@ while IFS=$'\t' read -r _b_from _b_into _b_excl; do
   # tar ever sees it, so the same factory.json would produce a different archive
   # depending on where the release was started from. Word splitting is still
   # wanted here, which is why this is set -f and not a quoted expansion.
+  _b_anch=""
   set -f
-  for _b_pat in $_b_excl; do _b_args="$_b_args --exclude=$_b_pat"; done
+  for _b_pat in $_b_excl; do
+    case "$_b_pat" in
+      ./*) _b_anch="$_b_anch${_b_pat#./}"$'\n' ;;
+      *) _b_args="$_b_args --exclude=$_b_pat" ;;
+    esac
+  done
   set +f
   # shellcheck disable=SC2086
-  tracked_tar "$_b_from" "$OUT/$_b_into" $_b_args
+  TRACKED_TAR_ANCHORED="$_b_anch" tracked_tar "$_b_from" "$OUT/$_b_into" $_b_args
   echo "factory-release: bundled $(basename "$_b_from") into $_b_into/"
 done < <(python3 - "$FACTORY/factory.json" <<'PYB'
 import json, sys
@@ -113,6 +132,15 @@ for b in d.get("bundle", []):
     print("\t".join([src, into, " ".join(b.get("exclude", []))]))
 PYB
 )
+
+# A register of open work never ships: backlogs and gaplogs live in agentBrain,
+# and a lane gets published.
+_registers="$(cd "$OUT" && find . -type f \( -iname 'backlog.md' -o -iname 'gaplog.md' \) | sed 's#^\./##' | head -5 | tr '\n' ' ')"
+if [ -n "$_registers" ]; then
+  echo "factory-release: the payload carries a backlog or gaplog ($_registers); it belongs in agentBrain (vault/projects/<slug>/), not in what ships" >&2
+  rm -rf "$OUT"
+  exit 3
+fi
 
 tar -C "$FACTORY/releases" -czf "$OUT.tar.gz" "$(basename "$OUT")"
 # Record the checksum against the bare filename. shasum writes the path it was

@@ -24,15 +24,21 @@ scanned=0
 products=0
 VALID="product experiment fork"
 
-# Reading every note's frontmatter with awk cost three processes per note: 38 s
-# on a vault of 9500 notes, where five carry kind:. Count every note, then read
-# only the ones with a kind: line (grep over all of them in one pass).
+# Reading every note's frontmatter with awk costs three processes per note, and
+# few notes carry kind:. Count every note, then read only the ones with a kind:
+# line (grep over all of them in one pass).
+# -L, because vault/ is often a symlink to an external directory. Without it find
+# returns nothing and this check reports "passed" having read zero files, which
+# is worse than not existing: it is a green light that means nothing.
 LIST="$(mktemp)"; trap 'rm -f "$LIST"' EXIT
 find -L "$VAULT_DIR/" -name '*.md' -not -path '*/.trash/*' -print0 2>/dev/null > "$LIST"
 scanned="$(tr -cd '\0' < "$LIST" | wc -c | tr -d ' ')"
 while IFS= read -r f; do
 	[ -f "$f" ] || continue
 	fm="$(awk '/^---[[:space:]]*$/{n++; next} n==1' "$f")"
+	# Only a project note's kind: is this axis. An add-on manifest in the vault
+	# has its own kind: (framework, adapter, vendored), which check-addons owns.
+	printf '%s\n' "$fm" | grep -qE '^type:[[:space:]]*project[[:space:]]*$' || continue
 	kind="$(printf '%s\n' "$fm" | awk '/^kind:/{sub(/^kind:[[:space:]]*/,""); print; exit}')"
 	[ -n "$kind" ] || continue
 
@@ -45,7 +51,7 @@ while IFS= read -r f; do
 	products=$((products + 1))
 
 	# Not -F': *': that separator also splits inside npm:example-cli, so the first
-	# field came back as "[npm" and every entry looked malformed.
+	# field would read "[npm" and every entry would look malformed.
 	pub="$(printf '%s\n' "$fm" | awk '/^publishes:/{sub(/^publishes:[[:space:]]*/,""); print; exit}')"
 	if [ -z "$pub" ] || [ "$pub" = "[]" ]; then
 		echo "FAIL $f: kind: product without a publishes: list — nothing to check" >&2
@@ -65,9 +71,6 @@ while IFS= read -r f; do
 			   errors=$((errors + 1)) ;;
 		esac
 	done <<< "$(printf '%s' "$pub" | tr -d '[]' | tr ',' '\n')"
-# -L, because vault/ is a symlink into ~/.agentBrain/vault. Without it find
-# returns nothing and this check reports "passed" having read zero files, which
-# is worse than not existing: it is a green light that means nothing.
 done < <(xargs -0 grep -lE '^kind:' < "$LIST" 2>/dev/null)
 
 if [ "$errors" -gt 0 ]; then

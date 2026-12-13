@@ -18,7 +18,7 @@ Custom Pi coding agent extensions. See `extensions.md` for the full catalog and 
 | `extract-learnings.ts`  | Auto-extracts learnings before compaction               |
 | `youtube-transcript.ts` | YouTube transcript download tools                       |
 | `pi-cloak/`             | Redacts secrets from tool output                        |
-| `glm.ts`                | GLM / z.ai provider with keychain fallback              |
+| `glm.ts`                | Deprecated, off by default: use Pi's built-in `zai/`             |
 | `ollama-cloud.ts`       | Ollama Cloud provider with keychain fallback            |
 | `ollama-discovery.ts`   | Local Ollama model discovery provider                   |
 | `flow-title.ts`         | Animated gradient session header                        |

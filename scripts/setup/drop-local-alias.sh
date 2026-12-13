@@ -21,6 +21,9 @@
 set -euo pipefail
 
 ROOT="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$ROOT/scripts/lib/agent-dirs.sh"
 DRY=0; BRAIN="${BRAIN_ALIAS:-$HOME/agentBrain}"; CHECKOUT="$ROOT"; EXTRA=()
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -35,7 +38,7 @@ done
 
 # Where agent setups put links into the brain. Depth 2 covers <dir>/<name>
 # and ~/.claude/projects/<slug>/memory.
-PLACES=("$HOME/.claude/skills" "$HOME/.claude/projects" "$HOME/.pi/agent" "$HOME/.copilot/skills" "$HOME/.gemini" "$HOME/.codex" "${EXTRA[@]+"${EXTRA[@]}"}")
+PLACES=("$(claude_skills_dir)" "$(claude_projects_dir)" "$(pi_agent_dir)" "$(copilot_skills_dir)" "$(gemini_dir)" "$(codex_dir)" "${EXTRA[@]+"${EXTRA[@]}"}")
 
 repointed=0; kept=0
 for place in "${PLACES[@]}"; do

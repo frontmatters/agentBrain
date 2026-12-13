@@ -1,13 +1,16 @@
 {
   "name": "agentbrain-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "Apache-2.0",
   "type": "module",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "gray-matter": "^4.0.3"
   },
   "devDependencies": {
     "@types/bun": "latest"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.1"
   }
 }

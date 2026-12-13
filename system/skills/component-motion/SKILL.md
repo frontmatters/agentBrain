@@ -85,7 +85,7 @@ under these rules:
   UI. Durations 150–300ms for micro-interactions.
 - **Don't let motion move focus or hide content from AT.** Decorative motion
   layers get `aria-hidden`; never trap or reorder tab order.
-- Prove it if it matters: run axe / [[uxray]] on the animated page — motion must
+- Prove it if it matters: run axe or a UI-critique skill on the animated page — motion must
   not introduce contrast or focus regressions.
 
 ## Output

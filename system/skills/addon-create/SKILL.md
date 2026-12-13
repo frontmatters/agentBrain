@@ -3,7 +3,6 @@ name: addon-create
 description: Scaffold a new agentBrain addon registry entry with manifest, README, optional SKILL, and validation. Use when creating a new addon like a CLI integration, transport, skill bundle, or optional tooling package.
 argument-hint: Addon id, name, install command, command, privacy, install_method
 user-invocable: true
-related: [import-external-skill]
 resources:
   - system/addons/README.md
   - system/skills/addons/SKILL.md
@@ -32,6 +31,31 @@ Optional:
 - `system/addons/<id>/SKILL.md`
 - `system/addons/<id>/install.sh`
 - `system/addons/<id>/config.default.json`
+
+## Experiment first, or straight into the framework?
+
+An unproven add-on starts in the vault, not in `system/addons/`:
+
+```bash
+bash scripts/addons.sh new <id> [name]   # scaffolds vault/addons/<id>/ from _template
+```
+
+`addons.sh new` stamps an `experimental:` block with today's date and no uses
+(in the scaffolded `SKILL.md` when the template ships one, else at the end of
+the `manifest.md` frontmatter):
+
+```yaml
+experimental:
+  since: 2026-10-18
+  uses: []
+  promote_when: second real use without changing the procedure
+```
+
+Record each real application under `uses:`. After two, promote it with
+`bash scripts/addons.sh promote <id>`, which refuses with fewer and removes the
+block on promotion. The procedure below writes straight into `system/addons/`;
+use it for add-ons that already earned their place, and leave the block out.
+Rule and doctor warning: "Experimental skills and add-ons" in `system/skills.md`.
 
 ## Required decisions
 
@@ -106,8 +130,9 @@ Before writing, gather or infer:
    All three link the SAME skills under the hood (shared `scripts/lib/skills.sh`);
    Pi just needs its own script because it also wires extensions, tsconfig,
    keychain, and a wrapper binary. Enabling the addon via `addons.sh install`
-   (step 7) re-syncs addon-provided skills for Claude Code + Copilot only, so
-   the two commands above remain the way to cover Pi and any standalone skill.
+   (step 7) re-syncs addon-provided skills for Claude Code, Copilot and, where
+   Pi is already wired, Pi; it does not touch Pi's extensions or standalone
+   skills, so run the two commands above when Pi is not wired yet.
    Note: a **standalone** skill dropped straight into `system/skills/<name>/`
    (not an addon) gets no auto-wire at all — the same two commands are the only
    way it becomes visible. `check-skill-links.sh` (run by the doctor) is the

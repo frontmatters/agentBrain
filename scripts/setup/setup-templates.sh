@@ -77,9 +77,9 @@ done
 # Seed personal preferences from public templates if missing
 # Seeds for the vault live in templates/vault/<path>, mirroring vault/<path>.
 # Rendered once, never overwritten: the README that explains a directory, the
-# empty project registry, the preference templates. They used to sit as
-# vault-shaped directories in the checkout root (learnings/, projects/, …),
-# which made the public tree look like a vault and invited real notes in.
+# empty project registry, the preference templates. As vault-shaped directories
+# in the checkout root (learnings/, projects/, …) they would make the public
+# tree look like a vault and invite real notes in.
 SEEDS_DIR="${VAULT}/templates/vault"
 if [ -d "$SEEDS_DIR" ]; then
 	while IFS= read -r tmpl; do

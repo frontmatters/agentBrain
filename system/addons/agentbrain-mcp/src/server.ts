@@ -7,10 +7,14 @@ import { search, read, recent, rules } from "./search";
 import { recordAccess } from "./access";
 import { saveLearning, projectUpdate } from "./write";
 import { listFindings } from "./findings";
+import { semanticSearch } from "./semantic";
 import { status } from "./status";
+// The version a client sees is package.json's, which follows manifest.md
+// (server.test.ts holds the two together).
+import pkg from "../package.json" with { type: "json" };
 
 const server = new Server(
-  { name: "agentbrain", version: "0.1.0" },
+  { name: "agentbrain", version: pkg.version },
   { capabilities: { tools: {} } },
 );
 
@@ -22,6 +26,15 @@ const TOOLS = [
       "Matching is lexical (words, not meaning): before searching, enrich the query with " +
       "synonyms and domain terms for the concept, not just the literal word — a query for " +
       "'verwijderen' will not find a note that only says 'opschonen' unless you include it.",
+    inputSchema: { type: "object", properties: { query: { type: "string" }, limit: { type: "number" } }, required: ["query"] },
+  },
+  {
+    name: "brain_semantic_search",
+    description:
+      "Search agentBrain notes by meaning (embeddings), not by words: finds a note even when it " +
+      "uses different wording than the query. Covers the personal vault plus only the session's " +
+      "active space. Returns [{path, score}]; read hits with brain_read. Needs a built index " +
+      "(semantic-index index).",
     inputSchema: { type: "object", properties: { query: { type: "string" }, limit: { type: "number" } }, required: ["query"] },
   },
   {
@@ -82,6 +95,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       case "brain_project_update": return text(`Updated: ${await projectUpdate(a.name, a.section, a.body)}`);
       case "brain_status": return text(JSON.stringify(await status(), null, 2));
       case "brain_findings_list": return text(JSON.stringify(await listFindings({ detector: a.detector, severity: a.severity, status: a.status }), null, 2));
+      case "brain_semantic_search": return text(await semanticSearch(a.query, a.limit));
       default: return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
     }
   } catch (e: any) {

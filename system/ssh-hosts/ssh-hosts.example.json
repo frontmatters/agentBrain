@@ -1,0 +1,5 @@
+{
+  "hosts": [
+    {"alias": "buildbox-tailscale", "device": "buildbox", "via": "tailscale"}
+  ]
+}

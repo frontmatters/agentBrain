@@ -8,4 +8,7 @@ bash "$ROOT/bin/test-factory-link.sh"
 bash "$ROOT/bin/test-factory-paths.sh"
 bash "$ROOT/bin/test-factory-release.sh"
 bash "$ROOT/bin/test-factory-leakscan.sh"
-echo '6 passed, 0 failed'
+bash "$ROOT/bin/test-factory-promote.sh"
+bash "$ROOT/bin/test-factory-health.sh"
+bash "$ROOT/bin/test-factory-publish-github.sh"
+echo '9 passed, 0 failed'

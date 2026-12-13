@@ -35,12 +35,16 @@ context cheap; the detail lives once, in each skill's `SKILL.md`.
 | `/brain-retro` | Retrospective over system, extensions, add-ons, backlog, and knowledge hygiene | `system/skills/brain-retro/SKILL.md` |
 | `/brain-review` | Quality + freshness review of stored knowledge | `system/skills/brain-review/SKILL.md` |
 | `/brain-unhide` | Restore a hidden note to listings | `system/skills/brain-unhide/SKILL.md` |
+| `/brief` | Explain an owner decision in plain language: what it is, what was found, options table, cost, honest caveat, advice and the choice; automatic whenever the owner must decide | `system/skills/brief/SKILL.md` |
 | `/capture-tool-info` | Capture tool/auth/service info into `vault/` | `system/skills/capture-tool-info/SKILL.md` |
 | `/component-motion` | Scroll/stagger/magnetic/physics motion (GSAP, Lenis, AOS, anime.js, Motion, Lottie, Rive) on web components via clean seams, reduced-motion-safe | `system/skills/component-motion/SKILL.md` |
 | `/config` | Inspect/adjust config post-onboarding (focus-based: locale/addons/hooks/preferences/shell-rc) | `system/skills/config/SKILL.md` |
 | `/cro-optimize` | Conversion-rate optimization: benefit-led CTAs, social proof, trust microcopy, objection-handling FAQ, funnel/A-B-testing | `system/skills/cro-optimize/SKILL.md` |
-| `/decision-page` | Turn open product/design decisions into one local HTML page: now / advice / alternatives with mockups, pros-cons, comparison table, rejected options, evidence, persisted choices and markdown export | `system/skills/decision-page/SKILL.md` |
+| `/decision-page` | Turn open product/design decisions into one local HTML page: now / advice / alternatives with mockups, pros-cons, comparison table, rejected options, evidence, persisted choices and markdown export, or live mode (`serve.mjs`) that writes each click to an answers file the agent reads | `system/skills/decision-page/SKILL.md` |
+| `/uat` | User acceptance testing (UAT) the owner and the agent both tick off: per test where, with which account, steps, expected result and its source in the code; one JSON per round rendered into a versioned page; owner ticks, notes and attachments live (decision-page's serve.mjs), agent ticks with the place it was seen | `system/skills/uat/SKILL.md` |
+| `/review-list` | Turn a markdown checklist of statements into one tickable review page a counterpart confirms or corrects (verdict and note per item, counter, filter, copy or download the answers); self-contained file or `--embed`, theme-agnostic, nothing leaves the browser; `read.mjs` takes the answers back | `system/skills/review-list/SKILL.md` |
 | `/deep-dive` | Produce a deep, evidence-checked tutorial on a topic, rendered as themed HTML via brain-explain | `system/skills/deep-dive/SKILL.md` |
+| `/page-charts` | Charts and diagrams for agent-made pages: start from the sentence, pick one of 30 types (bar, grid, scatter 2x2, sankey, flow, block, timeline, ...), render themed inline SVG from a JSON spec with `chart.mjs`; static, or dynamic with hover values, click-to-highlight, build-in animation, editable data and live JSON | `system/skills/page-charts/SKILL.md` |
 | `/doctor` | Framework health audit (`scripts/checks/doctor.sh`) | `system/skills/doctor/SKILL.md` |
 | `/grill-me` | Knowledge-extraction interview into local preferences/notes | `system/skills/grill-me/SKILL.md` |
 | `/incognito` | Toggle read-only session mode (consult the brain, write nothing) | `system/skills/incognito/SKILL.md` |
@@ -61,6 +65,7 @@ context cheap; the detail lives once, in each skill's `SKILL.md`.
 | `/space-docs` | Produce a self-contained, transferable docs bundle (README + ARCHITECTURE + ROADMAP + MEMORY, rendered diagrams) that stands on its own boundary; deterministic `validate.sh` fails on machine-local paths, private/vault refs, and dead links | `system/skills/space-docs/SKILL.md` |
 | `/promote` | Move artifacts between `vault/X/` ↔ `system/X/` mirror folders | `system/skills/promote/SKILL.md` |
 | `/refactor-brain` | Plan + execute safe brain refactors | `system/skills/refactor-brain/SKILL.md` |
+| `/rename-note` | Rename a vault note safely: id re-derived, every wiki-link rewritten (case, dashes and NFC normalised), proved by link counts or fully restored; `--normalize` for kebab-case names | `system/skills/rename-note/SKILL.md` |
 | `/rename-symbol` | Rename a symbol across a codebase without breaking copy, evidence or stylesheets; verifies by running and looking, not by reading the diff | `system/skills/rename-symbol/SKILL.md` |
 | `/relevant` | Check whether open work is still needed (still-needed CLI) | `system/skills/relevant/SKILL.md` |
 | `/repo-distill` | Legacy alias for `/scanman` | `system/skills/repo-distill/SKILL.md` |
@@ -68,7 +73,7 @@ context cheap; the detail lives once, in each skill's `SKILL.md`.
 | `/save-learning` | Save a real insight to `vault/learnings/` | `system/skills/save-learning/SKILL.md` |
 | `/save-troubleshoot` | Log a problem + solution | `system/skills/save-troubleshoot/SKILL.md` |
 | `/scanman` | Analyze a repo end-to-end: architecture, dependencies, runtime flows, redesign distillation | `system/skills/scanman/SKILL.md` |
-| `/shorthand` | Manage personal abbreviations (agent-agnostic glossary + shell aliases) | `system/skills/shorthand/SKILL.md` |
+| `/shorthand` | Manage personal abbreviations (agent-agnostic glossary + shell aliases) | registry add-on `shorthand`: `bash scripts/addons.sh install shorthand`, then its `SKILL.md` |
 | `/skills` | Manage the skill lifecycle: the full catalogue (list, --json), sources/audit/sync + add-repo (thin router over skill-finder/promote/addons) | `system/skills/skills/SKILL.md` |
 | `/technique-transplant` | Harvest a reference site's design/motion technique and re-apply it onto your own components | `system/skills/technique-transplant/SKILL.md` |
 | `/treasure-hunt` | Turn one found bug/anti-pattern instance into a full sweep + durable detector, not a one-off fix | `system/skills/treasure-hunt/SKILL.md` |
@@ -80,16 +85,18 @@ context cheap; the detail lives once, in each skill's `SKILL.md`.
 | `/rnd-init` | Scaffold the `R&D/` convention in a repo: dashboards, decisions, captures, renders, logs, experiments, the right ignore lines and a README that carries the convention | `system/skills/rnd-init/SKILL.md` |
 | `/wash-vault` | Detect/fix id-mismatches, missing frontmatter, unsafe filenames (dry-run default) | `system/skills/wash-vault/SKILL.md` |
 | `/web-3d` | 3D/WebGL/WebXR on the web (Three.js, R3F, Babylon, PlayCanvas, PixiJS, Spline, A-Frame, lightweight effects); engine-selection + performance/a11y guardrails | `system/skills/web-3d/SKILL.md` |
-| `/weekly-review` | Weekly markdown summary of vault activity (learnings/projects/backlog/sessions) | `system/skills/weekly-review/SKILL.md` |
-| `/youtube-digest` | Sync YouTube channel transcripts into the vault, or fetch a single video | `system/skills/youtube-digest/SKILL.md` |
+| `/weekly-review` | Weekly markdown summary of vault activity (learnings/projects/backlog/sessions) | registry add-on `weekly-review`: `bash scripts/addons.sh install weekly-review`, then its `SKILL.md` |
+| `/youtube-digest` | Sync YouTube channel transcripts into the vault, or fetch a single video | registry add-on `youtube-digest`: `bash scripts/addons.sh install youtube-digest`, then its `SKILL.md` |
+| `/remarkable` | Manage a reMarkable library through rmapi on macOS, Linux or Windows: setup, upload a PDF, writable page templates (lined, grid, dots, Cornell, meeting, day planner), and reorganise folders in one paced, logged batch checked against the current tree first; never deletes without the owner's yes | `system/skills/remarkable/SKILL.md` |
 
 This table lists the framework skills. The full catalogue, with the vault's own
 skills and every add-on skill (enabled or available, with its kind), is
 `bash system/skills/skills/bin/skills list` (`--json` for tools).
 
-Some commands ship with an addon or script rather than a skill directory:
-`/journal` (session-journal addon — `system/addons/session-journal/README.md`) and
-`/selftest` (`scripts/selftest.sh`, see `scripts/selftest/README.md`).
+Some commands ship with an addon rather than a skill directory:
+`/journal` (session-journal addon — `system/addons/session-journal/README.md`).
+The integration selftest is a script, not a slash command: `bash scripts/selftest.sh`
+(see `scripts/selftest/README.md`).
 
 `/doctor` validates the framework + guardrails; `/brain-review` reviews the quality
 and freshness of stored knowledge.
@@ -116,6 +123,32 @@ Existing skills remain valid. `SKILL.md` frontmatter: `name`, `description`, opt
 `argument-hint`, `user-invocable`, `resources`. `scripts/setup/setup-skills.sh` installs every
 skill into each capable agent; a skill that needs a tool/add-on self-gates (it documents
 its prereq and simply can't run where the tool is absent).
+
+## Experimental skills and add-ons
+
+New, unproven skills live in `vault/skills/<name>/`; new own add-ons in
+`vault/addons/<id>/` (`bash scripts/addons.sh new <id>`). The rule: promote
+something to `system/` only once it proved useful twice. An `experimental:`
+frontmatter block makes that trackable. It is the start of the lifecycle, as
+`deprecated:` is its end, and goes in a `SKILL.md` (or an add-on's
+`manifest.md`):
+
+```yaml
+experimental:
+  since: 2026-10-18                  # required, YYYY-MM-DD
+  uses: [first-study-2026-10-18]     # short ids of real applications; may be empty
+  promote_when: second use on a different subject   # optional
+```
+
+- `skills list` shows `[experimental, N use(s)]`; `--json` adds
+  `experimental` and `experimental_uses`.
+- `/promote` (`bin/promote`, `addons.sh promote`) refuses with fewer than 2
+  `uses` unless the owner explicitly overrides (`--allow-experimental`), and
+  removes the block on promotion.
+- The doctor (`check-skill-experimental.sh`, warning only) flags an experiment
+  older than `EXPERIMENTAL_STALE_DAYS` (default 60) with fewer than 2 uses
+  (decide: promote, keep, or remove), a missing or malformed `since`, and a
+  skill that is both deprecated and experimental.
 
 ## Add-ons
 

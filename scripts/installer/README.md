@@ -15,6 +15,24 @@ Env overrides: `AB_REPO` `AB_BRANCH` `AB_CHANNEL` `AB_DEST` `AB_BUNDLE` (install
 from a served git bundle instead of cloning) `AB_REMOTE` (origin after a bundle
 install). The default online install remains on public stable `main`.
 
+## Windows
+
+`install.ps1` is the PowerShell entry point. agentBrain has no native Windows
+code: the script makes sure WSL2 and a distro exist, then runs `install.sh`
+inside WSL.
+
+```powershell
+irm https://getagentbrain.com/install.ps1 | iex
+```
+
+Without WSL it runs `wsl --install -d Ubuntu`, which needs an elevated
+PowerShell ("Run as administrator") and a reboot; Ubuntu then opens once to
+create the Linux user, and running the command again continues. A machine that
+has WSL but not the distro only gets the distro (no admin, no reboot). Env
+overrides: `AB_DISTRO` (default `Ubuntu`), `AB_INSTALL_URL`. The framework's
+own tests run it against a stub `wsl.exe` under PowerShell 7, not on Windows
+itself.
+
 ## Public Next (opt in after an RC is published)
 
 The public `next` branch advances **only** to checked and reviewed RC tags; it

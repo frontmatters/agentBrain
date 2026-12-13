@@ -10,6 +10,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="$ROOT/../agentBrain-releases/addons"
+# Where the current manifests live, to catch a zip built before its add-on went private.
+SOURCE_ADDONS="${REGISTRY_SOURCE_ADDONS:-$ROOT/system/addons}"
 NAME="agentbrain"
 TEMPLATE=""
 OUT=""
@@ -46,6 +48,11 @@ for zipf in "$DIR"/addon-*.zip; do
 	[ "$version" = "$highest" ] || continue
 	sha="$(awk '{print $1}' "$zipf.sha256")"
 	manifest="$(unzip -p "$zipf" "$id/manifest.md")"
+	# A private add-on never enters an index (ADR-004): not when its zip says so,
+	# and not when the zip predates the label but the source manifest says so now.
+	[ "$(mani_field "$manifest" distribution)" = private ] && continue
+	src="$SOURCE_ADDONS/$id/manifest.md"
+	[ -f "$src" ] && [ "$(mani_field "$(cat "$src")" distribution)" = private ] && continue
 	name="$(mani_field "$manifest" name)"
 	privacy="$(mani_field "$manifest" privacy)"
 	runtime_requires="$(mani_field "$manifest" runtime_requires)"

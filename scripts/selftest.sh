@@ -29,6 +29,14 @@ SELFTEST_DIR="$HERE/selftest"
 # shellcheck source=lib/_strings.sh
 # shellcheck disable=SC1091
 source "$HERE/lib/_strings.sh"
+# Agent config dirs (claude_config_dir, pi_agent_dir, ...) for every module.
+# shellcheck source=lib/agent-dirs.sh
+# shellcheck disable=SC1091
+source "$HERE/lib/agent-dirs.sh"
+# Addon directories (addon_dir) for every module.
+# shellcheck source=lib/addons-path.sh
+# shellcheck disable=SC1091
+source "$HERE/lib/addons-path.sh"
 
 # Counters live here so module helpers mutate them in-place.
 pass=0

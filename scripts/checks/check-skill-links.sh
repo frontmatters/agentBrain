@@ -28,16 +28,28 @@ ROOT_DIR="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.." && pwd)"
 VAULT="${VAULT:-$ROOT_DIR}"
 # shellcheck source=scripts/lib/vault.sh
 . "$ROOT_DIR/scripts/lib/vault.sh"
+
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$ROOT_DIR/scripts/lib/agent-dirs.sh"
+# shellcheck source=scripts/lib/skills.sh
+. "$ROOT_DIR/scripts/lib/skills.sh"
 VAULT_DIR="$(vault_dir "$VAULT")"
 STATE="${ADDONS_STATE:-$VAULT_DIR/addons}"
-AGENT_HOME="${AGENTBRAIN_HOME:-$HOME}"
 
 addon_enabled() { [ -f "$STATE/$1/enabled" ]; }
 
 PASS=0
 FAIL=0
+WARN=0
 ok() { PASS=$((PASS+1)); }
 bad() { FAIL=$((FAIL+1)); echo "  ✗ $1"; }
+warn() { WARN=$((WARN+1)); echo "  ! $1"; }
+
+# Known entries agentBrain does not link itself: Claude Code's skills synced from
+# claude.ai (synced/), and the skills enabled add-ons install themselves, listed in
+# their manifest's `provides:` (registry pointers such as anthropic-skills follow
+# upstream). SKILL_LINKS_ALLOW adds names (space-separated).
+FOREIGN_ALLOW="synced $(skilllib_provided_skills "$STATE" "$VAULT/system/addons:$VAULT_DIR/addons" | tr '\n' ' ') ${SKILL_LINKS_ALLOW:-}"
 
 # Same boundary as setup-skills.sh: a symlink is "ours" when it resolves
 # into the brain's skills trees.
@@ -129,6 +141,24 @@ check_agent() {
 			ok
 		fi
 	done
+
+	# 3. Skills agentBrain did not install: a folder copied into the agent dir, or a
+	# link into another tree. One agent then has a skill the others lack, and it is
+	# backed up nowhere. Warned, not failed: it may be deliberate, and it is the
+	# owner's to move. Everything checked above is agentBrain's own drift.
+	local foreign
+	# shellcheck disable=SC2086 # FOREIGN_ALLOW is a word list
+	foreign="$(skilllib_foreign_skills "$skills_dir" $FOREIGN_ALLOW)"
+	if [ -n "$foreign" ]; then
+		while IFS= read -r name; do
+			if [ -f "$VAULT/system/skills/$name/SKILL.md" ] || [ -f "$VAULT_DIR/skills/$name/SKILL.md" ]; then
+				# Same name as a brain skill: this entry hides agentBrain's own version.
+				warn "$name shadows agentBrain's own $name — move it aside, then run: ${fixcmd}"
+			else
+				warn "$name is outside agentBrain — move it to <vault>/skills/$name/, then run: ${fixcmd}"
+			fi
+		done <<< "$foreign"
+	fi
 }
 
 # Detection table ("<detect-dir>|<detect-cmd>|<skills-dir>|<label>"). A config
@@ -141,9 +171,9 @@ check_agent() {
 # Pi to run setup-skills.sh sends them to a script that cannot fix it, and the
 # check keeps failing after they comply.
 AGENTS=(
-	"${AGENT_HOME}/.claude|claude|${AGENT_HOME}/.claude/skills|Claude Code|bash scripts/setup/setup-skills.sh"
-	"${AGENT_HOME}/.copilot|copilot|${AGENT_HOME}/.copilot/skills|Copilot CLI|bash scripts/setup/setup-skills.sh"
-	"${AGENT_HOME}/.pi/agent|pi|${AGENT_HOME}/.pi/agent/skills|Pi|bash scripts/configure-pi.sh"
+	"$(claude_config_dir)|claude|$(claude_skills_dir)|Claude Code|bash scripts/setup/setup-skills.sh"
+	"$(copilot_dir)|copilot|$(copilot_skills_dir)|Copilot CLI|bash scripts/setup/setup-skills.sh"
+	"$(pi_agent_dir)|pi|$(pi_skills_dir)|Pi|bash scripts/configure-pi.sh"
 )
 
 detected=0
@@ -166,5 +196,9 @@ if [ "$detected" -eq 0 ]; then
 	exit 0
 fi
 
-echo "check-skill-links: $PASS passed, $FAIL failed"
+if [ "$WARN" -gt 0 ]; then
+	echo "check-skill-links: $PASS passed, $FAIL failed, $WARN outside agentBrain"
+else
+	echo "check-skill-links: $PASS passed, $FAIL failed"
+fi
 [ "$FAIL" -eq 0 ]

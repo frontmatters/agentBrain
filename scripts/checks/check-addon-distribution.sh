@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # check-addon-distribution.sh — an addon goes out on purpose, or not at all.
 #
-# Two rules, one check, because they answer the same question: may this leave?
+# Three rules, one check, because they answer the same question: may this leave?
 #
 #   1. The private directory stays private. system/addons-private/ is where an
 #      addon lives that must never be published. The gitignore does the work;
@@ -11,6 +11,9 @@
 #   2. Someone else's work names its licence. An addon whose `author:` is not
 #      the maintainer must carry `license:`. A licence in README prose is one
 #      nothing can read, so nothing would notice an addon that omits it.
+#
+#   3. A private addon never reaches a public release: not in the essential
+#      list that ships, and not named in a public file.
 #
 # Deliberately fails closed. A new addon with no author is treated as the
 # maintainer's own (the common case); a new addon with someone else's name and
@@ -29,7 +32,7 @@ exempt_names=""
 
 # ── 1. the private directory must be unpublishable ──────────────────────────
 if [ -d "$PRIVATE_DIR" ]; then
-	# Tracked files here would ship: release.sh builds from git ls-files.
+	# Tracked files here would ship: a release is built from git ls-files.
 	tracked="$(git ls-files "$PRIVATE_DIR" 2>/dev/null | head -5)"
 	if [ -n "$tracked" ]; then
 		echo "FAIL $PRIVATE_DIR is tracked, so it ships. Files:" >&2
@@ -109,24 +112,29 @@ for m in system/addons/*/manifest.md; do
 	while IFS= read -r f; do
 		echo "FAIL $f: SPDX header is not $PRIVATE_LICENSE in a private addon" >&2
 		errors=$((errors + 1))
-	done < <(git ls-files "system/addons/$addon" | xargs grep -l 'SPDX-License-Identifier:' 2>/dev/null | xargs grep -L "SPDX-License-Identifier: $PRIVATE_LICENSE" 2>/dev/null)
+	done < <(git ls-files "system/addons/$addon" | xargs -r grep -l 'SPDX-License-Identifier:' 2>/dev/null | xargs -r grep -L "SPDX-License-Identifier: $PRIVATE_LICENSE" 2>/dev/null)
 done
 if [ -n "$private" ]; then
-	# What a public release ships: tracked files, minus the vault and minus
-	# every addon that is not essential (the same cut framework-release makes).
-	ess="$(grep -v '^#' scripts/lib/essential-addons.txt 2>/dev/null | grep . | paste -sd'|' -)"
+	# What reaches the public: tracked files minus the vault. That is the release
+	# (the essentials) and the catalogue (every other public add-on); only the
+	# private add-ons themselves may name each other.
 	names="$(printf '%s\n' $private | paste -sd'|' -)"
+	hyphenated="$(printf '%s\n' $private | grep -- - | paste -sd'|' -)"
 	while IFS= read -r f; do
 		case "$f" in vault/*) continue ;; esac
 		[ -L "$f" ] && continue
 		if [[ "$f" == system/addons/* ]]; then
 			a="${f#system/addons/}"; a="${a%%/*}"
-			[[ "$a" == *.md ]] || [[ "|$ess|" == *"|$a|"* ]] || continue
+			[[ "$a" == *.md ]] || [[ "|$names|" != *"|$a|"* ]] || continue
 		fi
 		awk -F'\t' -v n="$f" '$1 == "private-addon-name" && $2 == n { found = 1 } END { exit found ? 0 : 1 }' "$REG" 2>/dev/null && continue
-		# A reference to the addon, not the word: its path, its name as code, or
-		# "<name> addon". The public event-bus has event types that share a word.
-		ref="addons/($names)\\b|\\| *($names) *\\||\`($names)\`|\\b($names)[ -]add-?ons?\\b"
+		# A reference to the addon, not the word: its path (also a relative wikilink
+		# such as [[../name/manifest]]), its name as code, or "<name> addon". The public event-bus has event types that share a word.
+		ref="addons/($names)\\b|\\.\\./($names)/|\\| *($names) *\\||\`($names)\`|\\b($names)[ -]add-?ons?\\b"
+		# A hyphenated name is distinctive enough to count as a reference on its own
+		# ("run my-addon") in a file that ships; scripts/tests/ does not ship. A
+		# one-word name keeps the narrow forms above.
+		[ -n "$hyphenated" ] && [[ "$f" != scripts/tests/* ]] && ref="$ref|(^|[^A-Za-z0-9_-])($hyphenated)([^A-Za-z0-9_-]|\$)"
 		grep -Eq "$ref" "$f" 2>/dev/null || continue
 		echo "FAIL $f: names a private addon ($(grep -Eo "$ref" "$f" | sort -u | paste -sd, -)); a public release would advertise it" >&2
 		errors=$((errors + 1))

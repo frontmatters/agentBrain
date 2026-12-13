@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# lib/locale.sh — resolve the active locale for a write path (agentBrain i18n, phase 1).
+# lib/locale.sh — resolve the active locale for a write path (agentBrain i18n).
 #
 # Emission is locale-specific: a note written under a space inherits that space's
 # locale; otherwise the vault default (brain.json `defaultLocale`) applies; otherwise

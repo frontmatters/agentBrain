@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# setup-addon-launchd.sh — generic launchd installer for any addon that declares
-# a `schedule:` block in its manifest. Reads the manifest, renders
-# system/launchd/addon.plist.template, and bootstraps the LaunchAgent.
+# setup-addon-launchd.sh — generic scheduler for any addon that declares a
+# `schedule:` block in its manifest. On macOS it renders
+# system/launchd/addon.plist.template and bootstraps the LaunchAgent; on Linux and
+# WSL it writes a systemd --user timer from the same cron field
+# (scripts/lib/systemd-user.sh). The name stayed: callers and docs point here.
 #
 # Convention: addon entrypoint is system/addons/<id>/bin/<id>.
 #
@@ -12,7 +14,7 @@
 #   bash scripts/setup/setup-addon-launchd.sh kickstart <addon-id>
 #   bash scripts/setup/setup-addon-launchd.sh status <addon-id>
 #
-# macOS only. Other platforms: exit 2.
+# macOS (launchd) and Linux/WSL (systemd --user). Other platforms: exit 2.
 
 set -euo pipefail
 
@@ -20,10 +22,17 @@ set -euo pipefail
 # shellcheck disable=SC1091
 source "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../lib/_toolpaths.sh"
 
-if [[ "$(uname -s)" != "Darwin" ]]; then
-    echo "setup-addon-launchd: macOS only — skip" >&2
-    exit 2
-fi
+OS="$(uname -s)"
+case "$OS" in
+    Darwin) ;;
+    Linux)
+        # shellcheck source=scripts/lib/systemd-user.sh
+        source "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../lib/systemd-user.sh"
+        ;;
+    *)
+        echo "setup-addon-launchd: no scheduler for $OS — skip" >&2
+        exit 2 ;;
+esac
 
 VAULT="${VAULT:-$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.." && pwd)}"
 TEMPLATE="${VAULT}/system/launchd/addon.plist.template"
@@ -53,10 +62,32 @@ LABEL="local.agentbrain.${ID}"
 PLIST_PATH="${LAUNCH_AGENTS}/${LABEL}.plist"
 UID_NUMERIC="$(id -u)"
 TARGET_DOMAIN="gui/${UID_NUMERIC}"
+UNIT_NAME="agentbrain-addon-${ID}"
 
 # ─────────────────────────────────────────────────────────────────
 # Subcommands that don't need parsing
 # ─────────────────────────────────────────────────────────────────
+if [[ "$OS" == Linux ]]; then
+    case "$CMD" in
+        uninstall) sdu_remove "$UNIT_NAME"; exit 0 ;;
+        kickstart)
+            sdu_is_installed "$UNIT_NAME" || { echo "setup-addon-launchd: ${UNIT_NAME} not installed — run 'install' first" >&2; exit 1; }
+            sdu_task_installed "$UNIT_NAME" || sdu_available "the ${ID} schedule" || exit 1
+            sdu_run_now "$UNIT_NAME" || exit 1
+            exit 0 ;;
+        status)
+            if ! sdu_is_installed "$UNIT_NAME"; then echo "${UNIT_NAME} not installed"; exit 0; fi
+            if sdu_task_installed "$UNIT_NAME"; then
+                echo "${UNIT_NAME}: scheduled in the Windows Task Scheduler (agentBrain\\${UNIT_NAME})"
+                schtasks.exe /Query /TN "agentBrain\\${UNIT_NAME}" /FO LIST 2>/dev/null | tr -d '\r' | grep -E "Status|Next Run|Last Run|Last Result" || true
+                exit 0
+            fi
+            sdu_available "the ${ID} schedule" || exit 0
+            systemctl --user list-timers --all --no-pager "${UNIT_NAME}.timer" 2>/dev/null || true
+            systemctl --user status --no-pager "${UNIT_NAME}.service" 2>/dev/null | grep -E "Active|Process|status=" || true
+            exit 0 ;;
+    esac
+fi
 case "$CMD" in
     uninstall)
         if launchctl print "${TARGET_DOMAIN}/${LABEL}" >/dev/null 2>&1; then
@@ -90,7 +121,7 @@ esac
 # ─────────────────────────────────────────────────────────────────
 # install — parse manifest, render template, bootstrap
 # ─────────────────────────────────────────────────────────────────
-[[ -f "$TEMPLATE" ]] || { echo "setup-addon-launchd: no template at $TEMPLATE" >&2; exit 1; }
+[[ "$OS" == Linux || -f "$TEMPLATE" ]] || { echo "setup-addon-launchd: no template at $TEMPLATE" >&2; exit 1; }
 
 # Parse schedule block — emit JSON via python3 (yaml-ish minimal parser).
 SCHED_JSON=$(python3 - "$MANIFEST" <<'PY'
@@ -168,6 +199,23 @@ if [[ -z "$MIN" || -z "$HOUR" || -z "$DOM" || -z "$MON" || -z "$DOW" ]]; then
     exit 1
 fi
 
+# The job runs through run-scheduled-addon.sh, which asks the CMDB whether this machine
+# is the one the addon belongs on (hosted_on) before it runs the addon's binary.
+WRAPPER="${VAULT}/scripts/flow/run-scheduled-addon.sh"
+
+# Linux/WSL: the same job as a systemd --user timer. OnCalendar expresses '*/N' exactly,
+# so none of the StartInterval approximation below is needed; a cron form it cannot
+# take is refused (by sdu_cron_to_oncalendar), never approximated.
+if [[ "$OS" == Linux ]]; then
+    ONCAL="$(sdu_cron_to_oncalendar "$CRON")" || { echo "setup-addon-launchd: cannot schedule '$ID' (cron '$CRON')" >&2; exit 1; }
+    JOB_ARGS=()
+    while IFS= read -r _a; do JOB_ARGS+=("$_a"); done < <(echo "$SCHED_JSON" | jq -r '.args // [] | .[]')
+    sdu_install_timer "$UNIT_NAME" "agentBrain add-on ${ID}" "$ONCAL" \
+        "${LOGS_DIR}/${ID}.out.log" "${LOGS_DIR}/${ID}.err.log" \
+        /bin/bash "$WRAPPER" "$ID" "$BIN" ${JOB_ARGS[@]+"${JOB_ARGS[@]}"}
+    exit $?
+fi
+
 # Detect `*/N` patterns in any cron field. launchd's StartCalendarInterval can
 # only express absolute matches (Hour=18) — for "every N minutes/hours" we drop
 # to StartInterval (seconds). Pick the first */N field that matches and convert.
@@ -226,7 +274,12 @@ build_args_xml() {
     printf "%s" "$args_xml"
 }
 
-ARGS_XML=$(build_args_xml)
+xml_escape() { local a="$1"; a="${a//&/&amp;}"; a="${a//</&lt;}"; a="${a//>/&gt;}"; printf '%s' "$a"; }
+ARGS_XML="        <string>$(xml_escape "$WRAPPER")</string>
+        <string>$(xml_escape "$ID")</string>
+        <string>$(xml_escape "$BIN")</string>
+$(build_args_xml)"
+COMMAND_PATH="/bin/bash"
 LOG_OUT="${LOGS_DIR}/${ID}.out.log"
 LOG_ERR="${LOGS_DIR}/${ID}.err.log"
 
@@ -245,8 +298,10 @@ fi
 
 mkdir -p "$LAUNCH_AGENTS" "$LOGS_DIR"
 
-# Build PATH for the launchd job: bun (if present) + brew prefix + system paths.
-_agent_path_parts=("/usr/local/bin" "/usr/bin" "/bin")
+# Build PATH for the launchd job: ~/.local/bin + bun (if present) + brew prefix + system paths.
+# /usr/sbin holds sysctl: an admission command (config/schedule-admit) that reads the
+# load through sysctl needs it, or it measures nothing and refuses every run.
+_agent_path_parts=("/usr/local/bin" "/usr/bin" "/bin" "/usr/sbin" "/sbin")
 if command -v brew >/dev/null 2>&1; then
     _brew_prefix="$(brew --prefix)"
     _agent_path_parts=("${_brew_prefix}/bin" "${_agent_path_parts[@]}")
@@ -254,11 +309,14 @@ elif [[ "$(uname -m)" == "arm64" ]]; then
     _agent_path_parts=("/opt/homebrew/bin" "${_agent_path_parts[@]}")
 fi
 [[ -d "${HOME}/.bun/bin" ]] && _agent_path_parts=("${HOME}/.bun/bin" "${_agent_path_parts[@]}")
+# User-scoped tools a job shells out to (rmapi via the remarkable skill, pipx, uv) install
+# here; without it a job that calls one of them fails on every run.
+[[ -d "${HOME}/.local/bin" ]] && _agent_path_parts=("${HOME}/.local/bin" "${_agent_path_parts[@]}")
 AGENT_PATH="$(IFS=:; echo "${_agent_path_parts[*]}")"
 
 # Render template — write via python to handle multiline placeholders cleanly.
 python3 - "$TEMPLATE" "$PLIST_PATH" \
-    "$LABEL" "$BIN" "$ARGS_XML" "$SCHEDULE_XML" \
+    "$LABEL" "$COMMAND_PATH" "$ARGS_XML" "$SCHEDULE_XML" \
     "$LOG_OUT" "$LOG_ERR" "$HOME" "$AGENT_PATH" <<'PY'
 import sys
 src, dst, label, bin_path, args_xml, sched_xml, log_out, log_err, home, agent_path = sys.argv[1:11]

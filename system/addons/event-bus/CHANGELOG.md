@@ -16,6 +16,25 @@ and this addon adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- Review queue in the Claude turn-start hint (`claude/review-queue.sh`, run by
+  `inbox-hint.sh`): a session named in `session.review_queue.agents` also sees
+  the open PRs of the configured repos via `gitea-helper api`, oldest first,
+  drafts and WIP titles left out, titles sanitised and capped. 4 s budget,
+  60 s cache outside the vault, silent on any error; without the key the hint
+  output is unchanged. `tests/test-review-queue.sh` covers it.
+- `claude/inbox-hint.sh`: the SPEC's turn-start inbox hint for Claude Code, a
+  `UserPromptSubmit` hook that lists unread direct mail as metadata and counts
+  broadcasts (exact types in `session.hint_types` are listed). Never payload
+  bytes, never a cursor move, never an ACK; silent and exit 0 on any error.
+  `install.sh --register-hint` / `--unregister-hint` are its idempotent
+  inverse pair; `install.sh --uninstall` unregisters too.
+  `tests/test-claude-hint.sh` covers it.
+- Canonical interactive introduction: `agent.introduction.sent` (broadcast)
+  with `agent`, `harness`, `session_id`, `host`, `status`, so a harness
+  session id can be mapped to a bus name from metadata. `system.listener.started`
+  stays reserved for armed listeners. Documented the zero-code Claude Code
+  session wait (`brain-poll --wait` as a background task).
+
 - `brain-poll --summary` adds `broadcast` (true when the event was sent to
   everyone), so a listener can tell mail addressed to it from an announcement
   without opening the envelope.

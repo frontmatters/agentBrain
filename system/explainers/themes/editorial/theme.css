@@ -1,50 +1,107 @@
-/* editorial — longread magazine (default). An article from your own magazine.
-   Every color is light-dark(light,dark): follows color-scheme (OS + toggle).
-   code uses color-mix on --ink and so adapts on its own. */
+/* editorial — a longread from a quiet print magazine. Fraunces headlines,
+   Literata body, Instrument Sans for labels and data; hairlines instead of
+   boxes, one ink-red accent, no decoration. The three typefaces live in fonts/
+   (SIL OFL 1.1, see fonts/OFL.txt); the renderer inlines them as data URIs, so
+   a page needs no network for its type. Every color is light-dark(light,dark) and oklch. */
 [data-theme="editorial"]{
-  --bg:light-dark(oklch(0.987 0.006 80),oklch(0.205 0.008 70));
-  --ink:light-dark(oklch(0.26 0.014 70),oklch(0.90 0.012 75));
-  --soft:light-dark(oklch(0.46 0.012 70),oklch(0.68 0.010 75));
-  --faint:light-dark(oklch(0.58 0.010 70),oklch(0.56 0.010 75));
-  --rule:light-dark(oklch(0.87 0.012 80),oklch(0.34 0.010 75));
-  --accent:light-dark(oklch(0.48 0.142 32),oklch(0.70 0.15 42));
-  --wash:light-dark(oklch(0.96 0.022 40),oklch(0.25 0.018 45));
-  --serif:'Newsreader',Georgia,serif; --sans:'Inter',-apple-system,sans-serif;
+  --bg:light-dark(oklch(0.982 0.006 85),oklch(0.17 0.006 70));
+  --ink:light-dark(oklch(0.22 0.008 60),oklch(0.93 0.010 85));
+  --soft:light-dark(oklch(0.47 0.008 60),oklch(0.70 0.008 80));
+  --rule:light-dark(oklch(0.86 0.008 80),oklch(0.32 0.008 70));
+  --accent:light-dark(oklch(0.50 0.165 28),oklch(0.72 0.135 35));
+  --wash:light-dark(oklch(0.958 0.009 85),oklch(0.215 0.008 70));
+  --serif:"Fraunces",Georgia,serif;
+  --text:"Literata",Georgia,serif;
+  --sans:"Instrument Sans",ui-sans-serif,system-ui,-apple-system,sans-serif;
 }
 [data-theme="editorial"] body{background:var(--bg);color:var(--ink);
-  font-family:var(--serif);font-size:19px;line-height:1.62}
+  font-family:var(--text);font-weight:380;font-size:clamp(17px,1.25vw,19px);line-height:1.65}
+[data-theme="editorial"] .wrap{max-width:1040px}
+[data-theme="editorial"] ::selection{background:var(--accent);color:var(--bg)}
+[data-theme="editorial"] b,[data-theme="editorial"] strong{font-weight:620}
+[data-theme="editorial"] a{color:inherit;text-decoration-color:var(--accent);
+  text-decoration-thickness:1px;text-underline-offset:3px}
+[data-theme="editorial"] a:hover{color:var(--accent)}
+
+/* Masthead: kicker on a hairline, a large light headline, a sans standfirst. */
 [data-theme="editorial"] .kicker{font-family:var(--sans);font-size:12px;font-weight:600;
-  letter-spacing:.22em;text-transform:uppercase;color:var(--accent);margin:0 0 16px;
-  padding-bottom:12px;border-bottom:1.5px solid var(--ink)}
-[data-theme="editorial"] h1{font-family:var(--serif);font-weight:500;
-  font-size:clamp(38px,6vw,62px);line-height:1.03;letter-spacing:-0.015em;margin:0;max-width:17ch}
-[data-theme="editorial"] .lead{font-size:23px;line-height:1.45;color:var(--soft);
-  max-width:54ch;margin:20px 0 0}
-[data-theme="editorial"] .lead::first-letter{float:left;font-family:var(--serif);font-weight:500;
-  color:var(--accent);font-size:3.3em;line-height:0.72;margin:0.02em 0.1em 0 0}
-[data-theme="editorial"] h2{font-family:var(--serif);font-weight:500;font-size:30px;
-  line-height:1.12;margin:0 0 14px;letter-spacing:-0.01em}
-[data-theme="editorial"] h3{font-family:var(--serif);font-weight:600;font-size:20px;margin:0 0 6px}
-[data-theme="editorial"] p{margin:0 0 14px;max-width:68ch}
-[data-theme="editorial"] .layers .layer{border:1px solid var(--rule);background:var(--wash);
-  border-radius:2px;padding:16px 18px}
-[data-theme="editorial"] .cards .card{border-top:1.5px solid var(--ink);padding-top:12px}
-[data-theme="editorial"] .pull{margin:34px 0;padding:24px 0;border-top:1.5px solid var(--ink);
-  border-bottom:1.5px solid var(--ink);font-style:italic;font-size:29px;line-height:1.28;
-  text-align:center;letter-spacing:-0.01em}
-[data-theme="editorial"] .note{font-family:var(--sans);font-size:14.5px;line-height:1.5;
-  color:var(--soft);border-left:0;border-top:2px solid var(--ink);padding-top:10px;margin-top:18px}
-[data-theme="editorial"] .note b{display:block;color:var(--ink);font-size:12px;
-  letter-spacing:.04em;margin-bottom:4px}
-[data-theme="editorial"] code{font-family:ui-monospace,Menlo,monospace;font-size:.84em;
-  background:color-mix(in oklch,var(--ink) 7%,transparent);padding:1px 5px;border-radius:3px}
-[data-theme="editorial"] footer{margin-top:50px;padding-top:14px;border-top:1px solid var(--rule);
-  font-family:var(--sans);font-size:12px;letter-spacing:.03em;color:var(--faint)}
-[data-theme="editorial"] table{font-family:var(--sans);font-size:15px;line-height:1.4}
-[data-theme="editorial"] th{border-bottom:1.5px solid var(--ink);font-size:12px;
-  letter-spacing:.04em;text-transform:uppercase;color:var(--soft)}
-[data-theme="editorial"] tbody tr:last-child td{border-bottom:0}
-[data-theme="editorial"] pre{background:var(--wash);border:1px solid var(--rule)}
-[data-theme="editorial"] pre code{background:none;padding:0;color:var(--ink);font-size:13px}
-[data-theme="editorial"] blockquote{font-family:var(--sans);font-size:15px;font-style:italic;
-  border-top:1px solid var(--rule);padding:12px 0 0;color:var(--soft)}
+  letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 18px}
+[data-theme="editorial"] h1{font-family:var(--serif);font-weight:340;
+  font-variation-settings:"opsz" 96;font-size:clamp(2.3rem,5.8vw,4.2rem);line-height:1.04;
+  letter-spacing:-0.012em;margin:0;max-width:16ch;text-wrap:balance}
+[data-theme="editorial"] .lead{font-family:var(--serif);font-weight:340;font-style:normal;
+  font-size:clamp(1.2rem,1.9vw,1.45rem);line-height:1.45;color:var(--soft);
+  max-width:46ch;margin:26px 0 0}
+[data-theme="editorial"] .lead::first-letter{font:inherit;color:inherit;margin:0}
+
+/* Sections open on a hairline; headings stay light and tight. */
+[data-theme="editorial"] .explainer > section{margin-top:56px}
+[data-theme="editorial"] h2{font-family:var(--serif);font-weight:400;font-variation-settings:"opsz" 72;
+  font-size:clamp(1.6rem,3vw,2.2rem);line-height:1.12;letter-spacing:-0.008em;
+  margin:56px 0 18px;padding-top:16px;border-top:1px solid var(--ink);text-wrap:balance}
+[data-theme="editorial"] h3{font-family:var(--sans);font-weight:600;font-size:.82rem;
+  letter-spacing:.1em;text-transform:uppercase;margin:28px 0 8px}
+[data-theme="editorial"] p,[data-theme="editorial"] ul,[data-theme="editorial"] ol{max-width:66ch}
+[data-theme="editorial"] p{margin:0 0 14px}
+[data-theme="editorial"] :is(p,pre,ul,ol,table,figure,.flow,.cards,.layers) + h3{margin-top:1.8em}
+
+/* Layers, cards and steps: columns ruled at the top, no boxes. */
+[data-theme="editorial"] .layers .layer,[data-theme="editorial"] .cards .card{
+  border-top:1px solid var(--ink);padding:14px 0 4px;font-size:.92em}
+[data-theme="editorial"] .flow{gap:0;counter-reset:none}
+[data-theme="editorial"] .flow .step{border-top:1px solid var(--rule);padding:14px 0 2px}
+[data-theme="editorial"] .flow .step:last-child{border-bottom:1px solid var(--rule)}
+[data-theme="editorial"] .flow .step p{margin:0 0 12px}
+[data-theme="editorial"] :is(.layer,.card,.step,.note) > :first-child{margin-top:0}
+[data-theme="editorial"] :is(.layer,.card,.step) strong:first-child{font-family:var(--sans);
+  font-size:.8em;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+
+/* Pull quote: italic display serif between two rules. */
+[data-theme="editorial"] .pull{margin:40px 0;padding:22px 0;border-top:1px solid var(--ink);
+  border-bottom:1px solid var(--rule);font-family:var(--serif);font-style:italic;font-weight:340;
+  font-size:clamp(1.4rem,2.6vw,1.9rem);line-height:1.28;letter-spacing:-0.01em;max-width:30ch}
+[data-theme="editorial"] .note,[data-theme="editorial"] blockquote{font-family:var(--sans);
+  font-size:.86rem;line-height:1.55;color:var(--soft);background:none;
+  border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);
+  padding:12px 0;margin:22px 0;max-width:66ch}
+[data-theme="editorial"] .note b{display:block;color:var(--accent);font-size:11px;
+  letter-spacing:.14em;text-transform:uppercase;margin-bottom:4px}
+[data-theme="editorial"] blockquote p{margin:0}
+[data-theme="editorial"] .ex-icon{color:var(--accent);vertical-align:-.12em;margin-right:.3em}
+
+/* The question loop (What/Why/Where/How/When) as a margin-label list. */
+[data-theme="editorial"] .qloop{display:grid;grid-template-columns:7.5em 1fr;column-gap:20px;
+  max-width:78ch;border-top:1px solid var(--rule)}
+[data-theme="editorial"] .qloop dt{grid-column:1;font-family:var(--sans);font-size:11px;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--accent);
+  margin:0!important;padding:15px 0 12px;border-bottom:1px solid var(--rule)}
+[data-theme="editorial"] .qloop dd{grid-column:2;margin:0!important;padding:10px 0 10px;
+  border-bottom:1px solid var(--rule)}
+@media(max-width:600px){[data-theme="editorial"] .qloop{grid-template-columns:1fr}
+  [data-theme="editorial"] .qloop dt{grid-column:1;border-bottom:0;padding-bottom:0}
+  [data-theme="editorial"] .qloop dd{grid-column:1}}
+
+/* Data in the sans: tables and code read as figures, not prose. */
+[data-theme="editorial"] table{font-family:var(--sans);font-size:.86rem;line-height:1.45;
+  border-top:1px solid var(--ink)}
+[data-theme="editorial"] th{font-size:11px;font-weight:600;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--soft);border-bottom:1px solid var(--ink)}
+[data-theme="editorial"] th,[data-theme="editorial"] td{padding:9px 14px 9px 0}
+[data-theme="editorial"] code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8em;
+  background:var(--wash);border-radius:3px;padding:1px 5px}
+[data-theme="editorial"] pre{background:var(--wash);border-radius:0;border-top:1px solid var(--rule);
+  border-bottom:1px solid var(--rule);font-size:.82rem}
+[data-theme="editorial"] pre code{background:none;padding:0;font-size:inherit}
+[data-theme="editorial"] pre.mermaid{background:none;border:0}
+[data-theme="editorial"] figcaption{font-family:var(--sans)}
+[data-theme="editorial"] footer{margin-top:64px;padding-top:14px;border-top:1px solid var(--ink);
+  font-family:var(--sans);font-size:.8rem;color:var(--soft)}
+@media(max-width:600px){[data-theme="editorial"] .wrap{padding:72px 20px 64px}}
+
+/* Latin subset, variable woff2. */
+@font-face{font-family:"Fraunces";font-style:normal;font-weight:100 900;font-display:swap;
+  src:url(fonts/fraunces.woff2) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:"Literata";font-style:normal;font-weight:200 900;font-display:swap;
+  src:url(fonts/literata.woff2) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}
+@font-face{font-family:"Instrument Sans";font-style:normal;font-weight:400 700;font-display:swap;
+  src:url(fonts/instrument-sans.woff2) format("woff2");unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD}

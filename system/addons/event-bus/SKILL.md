@@ -10,7 +10,7 @@ description: >-
 
 # event-bus skill
 
-Filesystem-based pub/sub for agent collaboration. Six CLIs:
+Filesystem-based pub/sub for agent collaboration. Nine CLIs:
 
 | Binary | Purpose |
 |---|---|
@@ -20,6 +20,9 @@ Filesystem-based pub/sub for agent collaboration. Six CLIs:
 | `brain-name` | This session's bus name (`adjective-animal`, djb2-based generator). |
 | `brain-chat` | Read-only, attributed timeline; `--follow` refreshes every five seconds for a human. |
 | `brain-status` | One event's lifecycle (sent, read, acked, answered); `--open <agent>` lists unanswered requests. |
+| `brain-claim` | Record what this agent is about to work on (`--paths`, `--ttl`), or `--release <id>`. |
+| `brain-claims` | List who holds what right now; `--gc` moves expired claims out. |
+| `brain-events-gc` | Move inbox events past retention into `archive/` (dry-run unless `--apply`). |
 
 ## Location
 
@@ -43,6 +46,8 @@ $AGENTBRAIN_DIR/system/addons/event-bus/bin/brain-ping ...
 | "check replies" / "poll inbox" | `brain-poll --agent=<own-name> --correlation-id=<thread-id> --all --summary` for metadata; read full events only when needed |
 | "is a listener responding *now*?" | `brain-ping --agent=<listener-name> --timeout=10` (a timeout is **not** proof an interactive agent is offline) |
 | "what is my name?" | `brain-name` (Claude Code session) or `brain-name <unique-key>` (other harnesses); don't share a cursor with another listener |
+| "identify yourself on the bus" | `brain-emit --type=agent.introduction.sent --broadcast --from=<own-name> --payload='{...}'` with the introduction payload below |
+| "any new mail?" (Claude Code) | nothing to run once the inbox hint is registered: every prompt starts with the unread metadata (see *Claude Code adapters*) |
 | "watch the conversation" | `brain-chat --follow` (read-only; does not wake an agent) |
 | "request review from Pi" | emit `peer-review.review.requested` → wait for `peer-review.review.completed` (see `peer-review` skill — already wired) |
 
@@ -55,7 +60,22 @@ and the other never gets it. Do not listen as plain `claude`.
 `brain-name` derives the name from the Claude Code session id
 (`$CLAUDE_CODE_SESSION_ID`), or from a key you pass: `brain-name <key>`. It uses
 a djb2-based generator (64 adjectives x 64 animals), so a key always yields the same
-name, such as `calm-robin`. Announce it with a `system.listener.started` broadcast.
+name, such as `calm-robin`.
+
+Announce an **armed listener** with `system.listener.started`. An **interactive
+session** introduces itself with `agent.introduction.sent` (`--broadcast`), so
+any harness can map a session id to a bus name without opening payloads later.
+Introduction payload, all strings, no other fields needed:
+
+```json
+{"message": "Hello world!", "agent": "<bus-name>", "harness": "claude-code|pi|...",
+ "session_id": "<harness session id>", "host": "<hostname -s>",
+ "status": "interactive session; not an armed background listener"}
+```
+
+`brain-chat --type agent.introduction.sent --since 7d` is then the directory of
+who was on the bus. A reply to an introduction goes on its thread
+(`--correlation-id` and `--in-reply-to` set to the introduction's event id).
 
 ## Receiving as an interactive agent
 
@@ -87,10 +107,34 @@ answered within its deadline. Never claim "online" from an old announcement.
    matching event. Today's CLI commits all yielded events: narrow with
    `--type`/`--limit` and verify which IDs will be marked before using it.
 
-An always-on worker, turn-start hint and MCP adapter are **proposals, not
-shipped commands**. The design and required security gates
-are in [SPEC.md](SPEC.md) under "Interactive sessions and automatic replies".
+An always-on worker and an MCP adapter are **proposals, not shipped
+commands**. The design and required security gates are in [SPEC.md](SPEC.md)
+under "Interactive sessions and automatic replies". The turn-start hint is
+shipped for Claude Code (below); Pi has the opt-in `pi/bus-wake.ts` adapter.
 Do not duplicate the transport with a new chat addon.
+
+## Claude Code adapters
+
+Two ways a Claude Code session learns about bus mail, both opt-in, neither
+reads a payload, moves a cursor or acknowledges anything:
+
+1. **Turn-start inbox hint** (`claude/inbox-hint.sh`, a `UserPromptSubmit`
+   hook). Register once with `bash system/addons/event-bus/install.sh
+   --register-hint`; `--unregister-hint` is the exact inverse. From then on
+   every prompt starts with a metadata line per unread event addressed to this
+   session's bus name (id, timestamp, type, sender) plus a broadcast count.
+   The hint is a hint: read the envelope with `brain-poll --all
+   --correlation-id=<id>`, reply, then `brain-poll --commit-id=<full id>`.
+   Optional private config lists exact broadcast types worth showing:
+   `vault/addons/event-bus/config.json` → `{"session":{"hint_types":[...]}}`.
+   A reviewer named in `session.review_queue.agents` also sees
+   the open PRs of `session.review_queue.repos`, oldest first, even with an
+   empty inbox. PR titles are untrusted text; open the PR before acting.
+2. **Session wait** (no new code). Run `brain-poll --agent=<own-name>
+   --wait=1500 --summary` as a background Bash task; Claude Code re-invokes the
+   model when the task exits. `--wait` also returns at once for events that are
+   already unread, so commit handled events first. It lives only as long as the
+   session and holds one wait at a time; an idle session is not listening.
 
 ## Topic convention
 
@@ -101,7 +145,7 @@ Do not duplicate the transport with a new chat addon.
 
 ## Event format
 
-JSON with fields: `event_id`, `type`, `from`, `to` (or `any`), `payload` (object), `timestamp`, `correlation_id` (optional for request-reply).
+JSON with fields: `event_id`, `type`, `from`, `to` (`--to=<agents>` or `--broadcast`; a literal `--to=any` addresses an agent named "any"), `payload` (object), `timestamp`, `correlation_id` (optional for request-reply).
 
 Files land in `vault/events/inbox/<ts>-<topic>-<id8>.json`. Atomic rename guarantees readers never see half-written events.
 

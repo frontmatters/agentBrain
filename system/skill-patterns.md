@@ -86,7 +86,7 @@ personal/organization/team).
 |---|---|---|
 | `/onboard` | personal, organization, team, addons, locale | Each scope is an independent decision the user revisits separately. |
 | `/config` | locale, addons, hooks, preferences, shell-rc | Same — read-/write-config concerns are orthogonal. |
-| `/audit-feature` | a11y, security, performance, lint, tests | A frontend dev wants to spot-audit a11y today, performance tomorrow. |
+| a feature-audit skill of your own | a11y, security, performance, lint, tests | A frontend dev wants to spot-audit a11y today, performance tomorrow. |
 | `/brain-review` | stale, duplicate, frontmatter, orphans | Vault maintenance has separable hygiene axes. |
 
 ### Counter-examples (do not apply this pattern)
@@ -94,7 +94,7 @@ personal/organization/team).
 | Skill | Why not |
 |---|---|
 | `/journal` | `show`/`save`/`archive` are actions, not scopes — use subcommand pattern. |
-| `/selftest` | `--only=<agent>` is a filter on auto-detected modules; user doesn't choose scope, machine state does. |
+| `selftest.sh` (script) | `--only=<agent>` is a filter on auto-detected modules; user doesn't choose scope, machine state does. |
 | `/save-learning` | Single concern (capture a learning). No scopes to split. |
 | `/doctor` | One holistic audit. Flags (`--ci`, `--summary`, `--with-selftest`) tune the run, no scopes to address one-by-one. |
 
@@ -114,7 +114,7 @@ Examples: `/journal`, `/addons` (`status`/`install`/`enable`/`disable`).
 
 **Don't combine** with focus-based — pick one top-level surface, not both. If
 a skill genuinely needs both (rare), the action is the top level and scopes
-become its args: `/audit-feature run a11y` rather than `/audit-feature a11y run`.
+become its args: `/<audit-skill> run a11y` rather than `/<audit-skill> a11y run`.
 
 ---
 

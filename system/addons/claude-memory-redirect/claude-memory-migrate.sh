@@ -10,7 +10,10 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BRAIN_ROOT="$(cd "$HERE/../../.." && pwd)"
+BRAIN_ROOT="${AGENTBRAIN_DIR:-$(cd "$HERE/../../.." && pwd)}"
+
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$BRAIN_ROOT/scripts/lib/agent-dirs.sh"
 LOCAL_CONFIG="$BRAIN_ROOT/vault/memories/claude-redirect-config.json"
 DEFAULT_CONFIG="$HERE/config.default.json"
 config_path="$DEFAULT_CONFIG"
@@ -43,7 +46,7 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 
-projects_root="$HOME/.claude/projects"
+projects_root="$(claude_projects_dir)"
 
 # Derive Claude Code's encoded-cwd dir for the current $PWD.
 # Encoding rule: /, _, and space → -

@@ -20,8 +20,21 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AGENTBRAIN_DIR="${AGENTBRAIN_DIR:-$(cd "$SCRIPT_DIR/../../../.." && pwd)}"
 export AGENTBRAIN_DIR
 
-EMIT="$AGENTBRAIN_DIR/system/addons/event-bus/bin/brain-emit"
-POLL="$AGENTBRAIN_DIR/system/addons/event-bus/bin/brain-poll"
+# A copied template no longer has its addon directory beside it. Discover the
+# installed event-bus rather than assuming which layer holds it.
+BUS_BIN="${EVENT_BUS_BIN:-}"
+if [ -z "$BUS_BIN" ]; then
+    for layer in system vault; do
+        candidate="$AGENTBRAIN_DIR/$layer/addons/event-bus/bin"
+        if [ -x "$candidate/brain-emit" ] && [ -x "$candidate/brain-poll" ]; then
+            BUS_BIN="$candidate"
+            break
+        fi
+    done
+fi
+[ -n "$BUS_BIN" ] || { echo "ping-listener: event-bus not found" >&2; exit 1; }
+EMIT="$BUS_BIN/brain-emit"
+POLL="$BUS_BIN/brain-poll"
 HOST_NAME="$(hostname -s)"
 INSTANCE_ID="${BRAIN_INSTANCE_ID:-pid-$$}"
 

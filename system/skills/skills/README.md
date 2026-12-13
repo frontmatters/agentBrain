@@ -35,7 +35,10 @@ whether that add-on is enabled or only available. Columns: name, source (`system
 `available` for add-ons, from the addons.sh state file), kind (the add-on
 manifest's `framework`, `adapter` or `vendored`) and description. Everything is
 read from the files on each run, so there is no hand-kept list to drift.
-`skills list --json` prints the same records with stable keys (`schema: 1`).
+`skills list --json` prints the same records with stable keys (`schema: 1`),
+including `deprecated` / `replaced_by` and `experimental` / `experimental_uses`;
+the human list marks those skills `[deprecated → /x]` and
+`[experimental, N use(s)]`.
 
 `scripts/checks/check-skills-catalogue.sh` (in the doctor) fails when an add-on
 SKILL.md is named other than its add-on id or has no description, and warns when

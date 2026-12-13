@@ -14,7 +14,10 @@ NC='\033[0m'
 # shellcheck source=scripts/agentbrain-pointer.sh
 source "$VAULT/scripts/agentbrain-pointer.sh"
 
-GEMINI_DIR="$AGENT_HOME/.gemini"
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$VAULT/scripts/lib/agent-dirs.sh"
+
+GEMINI_DIR="$(gemini_dir)"
 GEMINI_MD="${GEMINI_DIR}/GEMINI.md"
 
 # Not installed → exit 2 (not applicable), like the other connectors. Presence =

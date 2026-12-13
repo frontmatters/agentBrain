@@ -118,7 +118,7 @@ platform_has() {
 		display)     [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] ;;
 		launchd)     [ "$(platform_os)" = darwin ] && command -v launchctl >/dev/null 2>&1 ;;
 		systemd)     command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1 ;;
-		clipboard)   command -v pbcopy >/dev/null 2>&1 || command -v xclip >/dev/null 2>&1 || command -v wl-copy >/dev/null 2>&1 ;;
+		clipboard)   command -v pbcopy >/dev/null 2>&1 || command -v wl-copy >/dev/null 2>&1 || command -v xclip >/dev/null 2>&1 || command -v xsel >/dev/null 2>&1 || command -v clip.exe >/dev/null 2>&1 ;;
 		screenshot)  { [ -n "${AGENTBRAIN_SCREENSHOT_CMD:-}" ] && command -v "$AGENTBRAIN_SCREENSHOT_CMD" >/dev/null 2>&1; } || command -v grim >/dev/null 2>&1 || command -v scrot >/dev/null 2>&1 ;;
 		# "installed?" only — this gates install-offers (a present binary must not be
 		# re-offered). Runtime health (ollama daemon up, a model pulled) is a separate,
@@ -149,13 +149,15 @@ platform_has() {
 		git-lfs)     command -v git-lfs >/dev/null 2>&1 ;;
 		colima)       command -v colima >/dev/null 2>&1 ;;
 		ttyd)         command -v ttyd >/dev/null 2>&1 ;;
+		tmux)         command -v tmux >/dev/null 2>&1 ;;
 		docker)       command -v docker >/dev/null 2>&1 ;;
 		uv)          command -v uv >/dev/null 2>&1 ;;
 		bun)         command -v bun >/dev/null 2>&1 && bun --version >/dev/null 2>&1 ;;
 		yt-dlp)      command -v yt-dlp >/dev/null 2>&1 ;;
 		routa)       command -v routa >/dev/null 2>&1 ;;
 		devbox)      command -v devbox >/dev/null 2>&1 ;;
-		obsidian)    { [ "$(platform_os)" = darwin ] && [ -d "/Applications/Obsidian.app" ]; } || command -v obsidian >/dev/null 2>&1 ;;
+		obsidian)    { [ "$(platform_os)" = darwin ] && [ -d "/Applications/Obsidian.app" ]; } || command -v obsidian >/dev/null 2>&1 \
+			|| { [ "$(platform_flavor)" = wsl ] && . "$_PLATFORM_LIB_DIR/windows.sh" && win_find_app Obsidian/Obsidian.exe >/dev/null; } ;;
 		open-webui)  command -v curl >/dev/null 2>&1 && curl -fsS -m 2 http://localhost:8080/health >/dev/null 2>&1 ;;
 		*)           return 1 ;;
 	esac
@@ -165,5 +167,5 @@ platform_has() {
 # above so the two stay in sync (check-addons validates runtime_requires against
 # this list). Space-separated.
 platform_capabilities() {
-	echo "keychain secret-tool browser node gpu display launchd systemd clipboard screenshot ollama uv bun yt-dlp routa devbox obsidian open-webui jq mailpit ripgrep fd yq shellcheck wget fzf gh ffmpeg imagemagick git-lfs colima ttyd docker"
+	echo "keychain secret-tool browser node gpu display launchd systemd clipboard screenshot ollama uv bun yt-dlp routa devbox obsidian open-webui jq mailpit ripgrep fd yq shellcheck wget fzf gh ffmpeg imagemagick git-lfs colima ttyd tmux docker"
 }

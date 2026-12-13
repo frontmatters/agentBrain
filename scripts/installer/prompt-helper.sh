@@ -12,6 +12,11 @@ AB_PROMPT_DEBUG="${AB_PROMPT_DEBUG:-}"
 AB_PROMPT_LAYOUT="${AB_PROMPT_LAYOUT:-vertical}"
 ab_dbg() { [ -n "$AB_PROMPT_DEBUG" ] && printf '%s\n' "$*" >> "$AB_PROMPT_DEBUG" || true; }
 AB_PROMPT_OLD_STTY=""
+# Unattended (AGENTBRAIN_ASSUME_YES=1): nobody answers, even when there is a terminal (under
+# wsl.exe there is). Every prompt then takes its own default at once and says so on stderr,
+# so no question can hold up an unattended run, however it was reached.
+_ab_unattended() { [ "${AGENTBRAIN_ASSUME_YES:-}" = 1 ]; }
+_ab_said() { printf 'unattended: %s -> %s\n' "$1" "$2" >&2; }
 AB_PROMPT_ACTIVE=0
 AB_PROMPT_LINES=0
 
@@ -151,6 +156,10 @@ ab_prompt_select() {
 	[ "$count" -gt 0 ] || return 2
 	case "$cursor" in ''|*[!0-9]*) cursor=1 ;; esac
 	[ "$cursor" -ge 1 ] && [ "$cursor" -le "$count" ] || cursor=1
+	if _ab_unattended; then
+		local -a _rows=("$@")
+		REPLY=$((cursor - 1)); _ab_said "$title" "${_rows[$REPLY]}"; return 0
+	fi
 	ab_prompt_begin || return 2
 	local nums="1-$count"
 	if [ "$count" -gt 9 ]; then nums="1-9"; fi
@@ -177,20 +186,15 @@ ab_prompt_select() {
 	done
 }
 
-# Multi-choice checkbox menu. Result: REPLY contains space-separated zero-based indices.
-# Options: [--default "1 3"] [--required] — 1-based preselected rows.
 # ab_prompt_choose — a menu that returns MEANING, not a position.
 #
 #   ab_prompt_choose [--default <id>] "<title>" <id> "<label>" [<id> "<label>"]...
 #   REPLY_ID holds the chosen id. Returns 1 when the user cancels.
 #
-# Every bug this prevents has the same shape: a menu hands back a position and
-# the caller maps position to meaning by hand. ab_prompt_select returns a
-# ZERO-based index while its --default is one-based, and three call sites read
-# it one-based. Choosing the first editor picked the last one; choosing
-# "neither" installed VSCodium; choosing "keep" disabled login autostart. Each
-# was a different file and a different author-moment, which is what makes it a
-# class rather than three mistakes.
+# A menu that hands back a position makes every caller map position to meaning
+# by hand, and that mapping goes wrong: ab_prompt_select returns a ZERO-based
+# index while its --default is one-based, so a caller that reads the index
+# one-based acts on the wrong option.
 #
 # The id never moves when an option is added, reordered or hidden on a platform,
 # so a caller written against ids cannot go stale either.
@@ -219,6 +223,8 @@ ab_prompt_choose() {
 	REPLY_ID="${_ids[$REPLY]}"
 }
 
+# Multi-choice checkbox menu. Result: REPLY contains space-separated zero-based indices.
+# Options: [--default "1 3"] [--required] — 1-based preselected rows.
 ab_prompt_multi() {
 	local dflt="" required=0
 	while :; do
@@ -237,6 +243,10 @@ ab_prompt_multi() {
 		if [ "$i" -ge 1 ] && [ "$i" -le "$count" ]; then selected="$selected $i"; fi
 	done
 	selected="${selected# }"
+	if _ab_unattended; then
+		for i in $selected; do REPLY="$REPLY $((i - 1))"; done
+		REPLY="${REPLY# }"; _ab_said "$title" "rows ${selected:-none}"; return 0
+	fi
 	ab_prompt_begin || return 2
 	local nums="1-$count"
 	if [ "$count" -gt 9 ]; then nums="1-9"; fi
@@ -286,9 +296,19 @@ ab_prompt_confirm() {
 		esac
 	done
 	local title="$1" answer key
+	if _ab_unattended; then
+		_ab_said "$title" "$dflt"
+		[ "$dflt" = no ] && return 1 || return 0
+	fi
 	if ! ab_prompt_begin; then
-		case "$dflt" in no) printf '%s [y/N] ' "$title" ;; *) printf '%s [Y/n] ' "$title" ;; esac > "$AB_PROMPT_TTY" 2>/dev/null
-		read -r answer < "$AB_PROMPT_TTY" || answer=""
+		if [ "$AB_PROMPT_TTY" = /dev/stdin ]; then
+			# Piped input is read-only on Linux; never overwrite the answer stream.
+			case "$dflt" in no) printf '%s [y/N] ' "$title" ;; *) printf '%s [Y/n] ' "$title" ;; esac >&2
+			read -r answer || answer=""
+		else
+			case "$dflt" in no) printf '%s [y/N] ' "$title" ;; *) printf '%s [Y/n] ' "$title" ;; esac > "$AB_PROMPT_TTY" 2>/dev/null
+			read -r answer < "$AB_PROMPT_TTY" || answer=""
+		fi
 		case "$answer" in
 			"") [ "$dflt" = no ] && return 1 || return 0 ;;
 			[Yy]*) return 0 ;; *) return 1 ;;
@@ -335,7 +355,16 @@ ab_prompt_text() {
 	done
 	local title="$1" line=""
 	[ -n "$title" ] || return 2
+	if _ab_unattended; then
+		REPLY="$dflt"
+		if [ -n "$dflt" ]; then _ab_said "$title" "$dflt"; return 0; fi
+		if [ "$required" = 1 ]; then _ab_said "$title" "(no default: left unanswered)"; return 1; fi
+		_ab_said "$title" "(empty)"; return 0
+	fi
 	if [ "$required" = 1 ]; then title="$title (required)"; fi
+	# fd 3 is opened by ab_prompt_begin, which this prompt does not call (it keeps the
+	# terminal canonical); as the first prompt of a process it must open it itself.
+	{ : >&3; } 2>/dev/null || exec 3<> "$AB_PROMPT_TTY" || return 1
 	printf '\033[2K%s' "$title" >&3
 	if [ -n "$dflt" ]; then printf ' [%s]' "$dflt" >&3; fi
 	printf ': ' >&3
@@ -362,7 +391,7 @@ if [ "${AB_PROMPT_HELPER_STANDALONE:-}" = 1 ]; then
 			while [ "${1:-}" = "--default" ]; do _dv="$2"; shift 2; done
 			if [ -n "$_dv" ]; then ab_prompt_text --default "$_dv" "${1:-Input}"; else ab_prompt_text "${1:-Input}"; fi
 			printf '%s\n' "$REPLY" ;;
-		*) printf 'usage: %s {select|multi|confirm} ...\n' "$0" >&2; exit 2 ;;
+		*) printf 'usage: %s {select|multi|confirm|text} ...\n' "$0" >&2; exit 2 ;;
 	esac
 	exit $?
 fi

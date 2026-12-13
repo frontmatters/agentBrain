@@ -63,7 +63,7 @@ All paths in this spec use `$BRAIN_DIR/...` rather than `~/agentBrain/...`.
 ### Commands
 
 ```
-promote <local-path> [--force]
+promote <local-path> [--force] [--allow-experimental]
 demote  <system-path> [--force]
 ```
 
@@ -119,6 +119,7 @@ A path qualifies as mirror-eligible iff the first path component after `vault/` 
    - First component of `$relative` must be in the mirror list. If not → friendly refusal:
      > Path `vault/<X>/…` is not a mirror folder. For `learnings`: use `/save-learning`. For `sessions`/`memories`/etc.: not promotable in v1. For abstract-to-rules: see v2 backlog.
    - **Defensive sanity check**: confirm computed `$target` starts with `$BRAIN_DIR/system/<mirror>/` for the same mirror folder. If somehow not → error (shouldn't happen after step 3, but cheap to verify).
+4b. **Experimental gate** (promote only): if the source (its `SKILL.md`, an add-on's `manifest.md`, or the file itself) carries an `experimental:` block with fewer than 2 entries under `uses:`, refuse with exit 1 before anything moves, unless `--allow-experimental` is given (the owner's explicit override). After the move, the block is removed from the target: the artifact graduates.
 5. **Verify target absent**: target path does not exist. If it does → error unless `--force`. (`--force` first moves the existing target to a central trash dir; see section 6.)
 6. **Create target parent dir** if needed (`mkdir -p "$(dirname "$target")"`).
 7. **Move**: `mv "$source" "$target"`. Atomic within the same filesystem (agentBrain lives on one disk — see "Cross-filesystem" note in section 8).

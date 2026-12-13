@@ -37,12 +37,10 @@ acquire_lock() {
 			trap "rm -rf '$lock' 2>/dev/null || true" EXIT
 			return 0
 		fi
-		# Liveness, not age. The rule used to be "older than $stale means
-		# crashed", but mkdir stamps the mtime once and never again, so any run
-		# outlasting that limit lost its lock to whoever was waiting. The full
-		# doctor takes over ten minutes against a 300s limit: it was handing its
-		# lock away halfway through, and then two ran at once over the same
-		# fixtures, which is the exact collision this file exists to prevent.
+		# Liveness, not age. mkdir stamps the mtime once and never again, so an
+		# age rule ("older than $stale means crashed") hands the lock of any run
+		# that outlasts the limit to whoever is waiting, and two runs then work
+		# over the same fixtures: the collision this file exists to prevent.
 		# A holder that is alive keeps it however long it needs; a holder that
 		# died releases it on the next pass.
 		holder="$(cat "$lock/pid" 2>/dev/null || true)"
@@ -54,10 +52,9 @@ acquire_lock() {
 			# No pid file: a lock from before this rule, or a mkdir that died
 			# between creating the directory and writing into it. Fall back to
 			# age so nothing can wedge permanently.
-			# The dialect question lives in platform.sh, capability-probed once. The
-			# reasoning that used to sit inline here, about GNU stat -f printing to
-			# stdout and about uname sending busybox down the wrong branch, moved there
-			# with it so the next caller inherits the answer instead of the trap.
+			# The stat dialect question lives in platform.sh, capability-probed once,
+			# with its reasoning (GNU stat -f printing to stdout, uname sending
+			# busybox down the wrong branch), so every caller inherits the answer.
 			mt="$(platform_stat_mtime "$lock" 2>/dev/null || echo 0)"
 			now="$(date +%s)"
 			if [ "$mt" -gt 0 ] && [ $((now - mt)) -gt "$stale" ]; then
@@ -68,10 +65,9 @@ acquire_lock() {
 		[ "$i" -eq 0 ] && echo "lock '$name' held by pid ${holder:-unknown}; waiting (up to ${wait}s)" >&2
 		sleep 1
 	done
-	# States the fact and nothing else. This used to read "proceeding without
-	# it", which is a decision the caller makes: doctor refuses to run, other
-	# callers may carry on. Two contracts on one return code meant the library
-	# thought it was warning while the caller read it as an error.
+	# States the fact and nothing else. Whether to proceed without the lock is
+	# the caller's decision: doctor refuses to run, other callers may carry on.
+	# One return code carries one contract.
 	echo "lock '$name' still held by pid ${holder:-unknown} after ${wait}s" >&2
 	return 1
 }

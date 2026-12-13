@@ -22,17 +22,26 @@ BRAIN="${BRAIN_ALIAS:-$AGENT_HOME/agentBrain}"
 CYAN='\033[0;36m'
 NC='\033[0m'
 
-# VS Code not found → exit 2 (not applicable). The runner groups all such skips into one line.
-if ! command -v code &>/dev/null \
-	&& [ ! -d "$AGENT_HOME/Library/Application Support/Code/User" ] \
-	&& [ ! -d "$AGENT_HOME/.config/Code/User" ] \
-	&& [ ! -d "$AGENT_HOME/.config/Code - Insiders/User" ]; then
-	exit 2
+# shellcheck source=../lib/editors.sh
+. "$(cd "$(dirname "$0")/../lib" && pwd)/editors.sh"
+
+# The User dir of the first Copilot-capable editor present here, per OS
+# (lib/editors.sh). VS Code first: it is the one Copilot ships for.
+USER_DIR=""
+for _ed in vscode vscode-insiders vscodium; do
+	_d="$(editor_user_dir "$_ed")"
+	if [ -d "$_d" ]; then USER_DIR="$_d"; break; fi
+done
+
+# No such editor → exit 2 (not applicable). The runner groups all such skips into one line.
+if [ -z "$USER_DIR" ]; then
+	command -v code &>/dev/null || exit 2
+	USER_DIR="$(editor_user_dir vscode)"
 fi
 
 echo -e "${CYAN}Copilot (VS Code) — manual step${NC} (Copilot reads instruction files, not a setting)"
 echo "  • Per project: a repo's .github/copilot-instructions.md, AGENTS.md, or CLAUDE.md is read automatically."
 echo "  • Global (all projects): add a user instruction file, e.g."
-echo "      ~/Library/Application Support/Code/User/prompts/agentBrain.instructions.md"
+echo "      ${USER_DIR}/prompts/agentBrain.instructions.md"
 echo "    with frontmatter \"applyTo: '**'\" that points to ${BRAIN}/system/rules.md"
 echo "  Details: ${VAULT}/system/agent-config/vscode-copilot.md"

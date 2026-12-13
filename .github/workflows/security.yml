@@ -1,0 +1,50 @@
+# Security scan with open-source tools:
+# - Trivy fs: known-vulnerable dependencies in every lockfile (npm, pnpm, pip, go, cargo, ...),
+#   secrets in the tree, and misconfigurations in Dockerfiles, compose and IaC. HIGH and CRITICAL
+#   with a fix only: those have an action. Accepting one goes in .trivyignore with a reason.
+# - Semgrep: static analysis with the OWASP Top 10 rules, language-independent.
+# The nightly run catches a CVE published for code that did not change; a push-only scan never
+# would.
+name: security
+
+on:
+  push:
+  schedule:
+    - cron: "23 4 * * *"
+
+# The job token may only read: a compromised dependency in this job must not push or publish.
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Pinned to a commit SHA: a tag can be moved by its owner, the route of the trivy-action
+      # compromise. The comment names the version the SHA was taken from.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Trivy - dependencies, secrets, misconfiguration
+        run: |
+          set -euo pipefail
+          # The binary, not the action or the image (no Docker socket in job containers). Checksum
+          # from the release's checksums file; to update, change version and sum.
+          v=0.76.2 sum=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+          curl -fsSLo /tmp/trivy.tgz "https://github.com/aquasecurity/trivy/releases/download/v$v/trivy_${v}_Linux-64bit.tar.gz"
+          echo "$sum  /tmp/trivy.tgz" | sha256sum -c -
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          /tmp/trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed \
+            --skip-dirs node_modules --exit-code 1 --no-progress .
+
+      # plaintext-http-link excluded: it flags the http://localhost links in generated HTML
+      # reports, which are local by design. A repo's own noise goes in its .semgrepignore, which
+      # Semgrep reads by itself.
+      - name: SAST - Semgrep (OWASP Top 10)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/semgrep-venv
+          /tmp/semgrep-venv/bin/pip install -q semgrep==1.180.0
+          /tmp/semgrep-venv/bin/semgrep scan --config p/owasp-top-ten --error --metrics off --timeout 30 \
+            --exclude-rule html.security.plaintext-http-link.plaintext-http-link .

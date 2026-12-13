@@ -76,7 +76,9 @@ while IFS= read -r relative; do
       if printf '%s\n' "$text" | grep -Eq '^[[:space:]]*(#|//|\*)'; then continue; fi
       printf '%s:%s: forbidden %s word %s for %s\n' "$relative" "$line" "$source" "$word" "$LANGUAGE"
       errors=$((errors+1))
-    done < <(grep "$grep_flags" -- "$word" "$file" 2>/dev/null || true)
+    # -i folds non-ASCII letters (Ö/ö, П/п) only in a UTF-8 locale; under C or an
+    # empty LANG, "Örnekler" slipped past the word "örnekler".
+    done < <(LC_ALL=C.UTF-8 grep "$grep_flags" -- "$word" "$file" 2>/dev/null || true)
   done < <(jq -r --arg lang "$LANGUAGE" '.[$lang].forbidden | to_entries[] | .key as $source | .value[] | [$source, .] | @tsv' "$LIST")
 done <<< "$PATHS"
 if [ "$errors" -gt 0 ]; then echo "factory-language-check: FAIL ($errors finding(s), $files file(s))"; exit 1; fi

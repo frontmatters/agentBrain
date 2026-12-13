@@ -239,4 +239,29 @@ B="$TMP/brain"; mkdir -p "$B/vault/devices"
 printf -- '---\nid: 9\ntype: device\n---\n# vault-host\n' > "$B/vault/devices/vault-host.md"
 assert "default reads the vault/ link" "$(env -u AGENTBRAIN_LOCAL_DIR -u AGENTBRAIN_VAULT -u AGENTBRAIN_CONTEXT -u AGENTBRAIN_SPACE AGENTBRAIN_DIR="$B" bash "$BIN" list 2>/dev/null | tr '\n' ' ' | sed 's/ *$//')" "vault-host"
 
+# here / runs-here: which machine is this, and does a CI's hosted_on name it. Host names
+# compare normalised (lowercase, letters and digits only): `hostname -s` says
+# StudioBookM3 where the device note says studio-book-m3.
+H="$TMP/hosts"; mkdir -p "$H/devices" "$H/integrations"
+printf -- '---\nid: 20\ntype: device\nhostname: studio-book-m3\n---\n# laptop\n' > "$H/devices/laptop.md"
+printf -- '---\nid: 21\ntype: device\n---\n# mini-m4\n' > "$H/devices/mini-m4.md"
+printf -- '---\nid: 22\ntype: integration\nhosted_on: [mini-m4]\n---\n# paper\n' > "$H/integrations/paper.md"
+printf -- '---\nid: 23\ntype: integration\n---\n# anywhere\n' > "$H/integrations/anywhere.md"
+hc() { AGENTBRAIN_LOCAL_DIR="$H" AGENTBRAIN_HOST="$1" bash "$BIN" "${@:2}"; }
+assert "here matches the hostname field"  "$(hc StudioBookM3 here)" "laptop"
+assert "here matches the slug"            "$(hc MINI-M4 here)" "mini-m4"
+hc unknown-box here >/dev/null 2>&1 && ec=0 || ec=$?
+assert "here: unknown machine exits 1"    "$ec" "1"
+hc Mini-M4 runs-here paper >/dev/null 2>&1 && ec=0 || ec=$?
+assert "runs-here: designated host runs"  "$ec" "0"
+hc StudioBookM3 runs-here paper >/dev/null 2>&1 && ec=0 || ec=$?
+assert "runs-here: other host exits 3"    "$ec" "3"
+hc unknown-box runs-here paper >/dev/null 2>&1 && ec=0 || ec=$?
+assert "runs-here: unknown machine exits 3" "$ec" "3"
+hc StudioBookM3 runs-here anywhere >/dev/null 2>&1 && ec=0 || ec=$?
+assert "runs-here: no hosted_on runs anywhere" "$ec" "0"
+hc StudioBookM3 runs-here no-such-ci >/dev/null 2>&1 && ec=0 || ec=$?
+assert "runs-here: no CI note runs anywhere"   "$ec" "0"
+assert "runs-here says where it belongs" "$(hc StudioBookM3 runs-here paper 2>&1 >/dev/null)" "paper runs on mini-m4, not on laptop"
+
 if [ "$fails" -eq 0 ]; then echo "test-brain-cmdb: ok"; else echo "test-brain-cmdb: $fails fail(s)" >&2; exit 1; fi

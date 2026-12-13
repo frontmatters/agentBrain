@@ -7,15 +7,21 @@ AGENT_HOME="${AGENTBRAIN_HOME:-$HOME}"
 # shellcheck source=scripts/agentbrain-pointer.sh
 source "$VAULT/scripts/agentbrain-pointer.sh"
 
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$VAULT/scripts/lib/agent-dirs.sh"
+
 # The desktop app is the install marker; neither CLI is necessarily on PATH.
 if [ ! -d /Applications/Devin.app ] && [ ! -d "$AGENT_HOME/.config/devin" ] && [ ! -d "$AGENT_HOME/.devin" ]; then
   exit 2
 fi
 local_rules="$AGENT_HOME/.config/devin/AGENTS.md"
-claude_rules="$AGENT_HOME/.claude/CLAUDE.md"
+claude_rules="$(claude_rules_file)"
 config="$AGENT_HOME/.config/devin/config.json"
 # Claude import is enabled by default. An explicit false turns it off.
-imports_claude="$(python3 - "$config" <<'PY'
+# A function, not a heredoc inside $( ... ): bash 3.2 (macOS /bin/bash) cannot
+# parse a quote in a heredoc there.
+devin_imports_claude() {
+  python3 - "$1" <<'PY'
 import json, pathlib, sys
 p = pathlib.Path(sys.argv[1])
 try:
@@ -29,7 +35,8 @@ if isinstance(read, dict):
     flag = read.get('claude', flag)
 print('no' if flag is False else 'yes')
 PY
-)"
+}
+imports_claude="$(devin_imports_claude "$config")"
 if [ "$imports_claude" = yes ] && [ -f "$claude_rules" ] && \
   [ "$(agentbrain_pointer_state "$claude_rules" "${BRAIN_ALIAS:-$AGENT_HOME/agentBrain}" claude.md embed)" = current ]; then
   # Older installs may have a redundant Devin block; preserve user rules.

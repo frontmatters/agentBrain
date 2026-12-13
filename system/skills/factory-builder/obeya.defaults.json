@@ -1,5 +1,5 @@
 {
-  "//": "Defaults for factory-obeya.sh. A factory overrides any key under \"obeya\" in its factory.json. Relative paths resolve against the factory root; ~ is expanded. null means: not configured, the section says so.",
+  "//": "Defaults for factory-obeya.sh. A factory overrides any key under \"obeya\" in its factory.json. Relative paths resolve against the factory root; ~ is expanded. null means: not configured, the section says so. projectBacklog is the per-project register (unchecked \"- [ ]\" lines), relative to the backlog directory; {project} is the obeya project.",
   "andon": "R&D/dashboards/andon.md",
   "page": "R&D/dashboards/obeya.md",
   "sections": {"working": "Working on", "stopped": "Stopped or waiting on"},
@@ -10,6 +10,8 @@
   "priorities": ["high", "medium", "low"],
   "openStatuses": ["todo", "doing", "active", "blocked"],
   "backlog": null,
+  "projectBacklog": "../projects/{project}/backlog.md",
+  "projectBacklogWaiting": "Wacht op de eigenaar",
   "project": null,
   "log": null,
   "logSection": "Progress",

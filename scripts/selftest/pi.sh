@@ -4,7 +4,7 @@
 # from system/pi-config/ into ~/.pi/agent/, tsconfig present, brain pointer.
 
 detect_pi() {
-	command -v pi &>/dev/null || [[ -d "${AGENTBRAIN_HOME:-$HOME}/.pi" ]]
+	command -v pi &>/dev/null || [[ -d "$(pi_agent_dir)" ]]
 }
 
 run_pi() {
@@ -18,7 +18,7 @@ run_pi() {
 	fi
 
 	# Pi config dir
-	local PI_HOME="${AGENTBRAIN_HOME:-$HOME}/.pi"
+	local PI_HOME; PI_HOME="$(pi_agent_dir)"
 	if [[ -d "$PI_HOME" ]]; then
 		ok "$(t selftest.pi.home_present) $PI_HOME"
 	else
@@ -27,7 +27,7 @@ run_pi() {
 	fi
 
 	# Extensions: symlinked into ~/.pi/agent/extensions/
-	local ext_dir="$PI_HOME/agent/extensions"
+	local ext_dir="$PI_HOME/extensions"
 	local ext_source="$BRAIN_ROOT/system/pi-config/extensions"
 	if [[ -d "$ext_dir" ]]; then
 		local linked=0 missing=0 e
@@ -51,7 +51,7 @@ run_pi() {
 	fi
 
 	# Skills: symlinked into ~/.pi/agent/skills/
-	local skills_dir="$PI_HOME/agent/skills"
+	local skills_dir="$PI_HOME/skills"
 	if [[ -d "$skills_dir" ]]; then
 		local skill_count; skill_count="$(find "$skills_dir" -maxdepth 1 -mindepth 1 -type l 2>/dev/null | wc -l | tr -d ' ')"
 		if (( skill_count > 0 )); then
@@ -64,7 +64,7 @@ run_pi() {
 	fi
 
 	# tsconfig
-	if [[ -f "$PI_HOME/agent/tsconfig.json" ]]; then
+	if [[ -f "$PI_HOME/tsconfig.json" ]]; then
 		ok "$(t selftest.pi.tsconfig_present)"
 	else
 		wrn "$(t selftest.pi.tsconfig_missing)"

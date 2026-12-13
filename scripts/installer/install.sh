@@ -87,6 +87,19 @@ _ab_refuse_factory() {
   return 3
 }
 _ab_refuse_factory "$DEST" || exit $?
+
+# An update resets the checkout to the installer's source, which discards
+# local changes to tracked files. A checkout with any change (git status
+# --porcelain) is refused before anything is fetched; the user decides what
+# happens to those changes, not the installer.
+_ab_refuse_dirty() {
+  local dest="$1" n
+  [ -d "$dest/.git" ] || return 0
+  n="$(git -C "$dest" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+  [ "${n:-0}" -eq 0 ] && return 0
+  printf '\n  install.sh refuses to update %s:\n    %s file(s) have local changes, and the update resets the checkout.\n  See them:   git -C %s status\n  Then commit them, or set them aside (git -C %s stash -u), and run the installer again.\n\n' "$dest" "$n" "$dest" "$dest" >&2
+  return 3
+}
 # AB_BUNDLE (optional): URL of a git bundle — used INSTEAD of cloning REPO (LAN/dev installs).
 # AB_REMOTE (optional): remote URL to set as origin after a bundle install, so pull/update work.
 slp() { sleep "$1" 2>/dev/null || true; }
@@ -110,6 +123,11 @@ AB_PROMPT_DEBUG="${AB_PROMPT_DEBUG:-}"
 AB_PROMPT_LAYOUT="${AB_PROMPT_LAYOUT:-vertical}"
 ab_dbg() { [ -n "$AB_PROMPT_DEBUG" ] && printf '%s\n' "$*" >> "$AB_PROMPT_DEBUG" || true; }
 AB_PROMPT_OLD_STTY=""
+# Unattended (AGENTBRAIN_ASSUME_YES=1): nobody answers, even when there is a terminal (under
+# wsl.exe there is). Every prompt then takes its own default at once and says so on stderr,
+# so no question can hold up an unattended run, however it was reached.
+_ab_unattended() { [ "${AGENTBRAIN_ASSUME_YES:-}" = 1 ]; }
+_ab_said() { printf 'unattended: %s -> %s\n' "$1" "$2" >&2; }
 AB_PROMPT_ACTIVE=0
 AB_PROMPT_LINES=0
 
@@ -249,6 +267,10 @@ ab_prompt_select() {
 	[ "$count" -gt 0 ] || return 2
 	case "$cursor" in ''|*[!0-9]*) cursor=1 ;; esac
 	[ "$cursor" -ge 1 ] && [ "$cursor" -le "$count" ] || cursor=1
+	if _ab_unattended; then
+		local -a _rows=("$@")
+		REPLY=$((cursor - 1)); _ab_said "$title" "${_rows[$REPLY]}"; return 0
+	fi
 	ab_prompt_begin || return 2
 	local nums="1-$count"
 	if [ "$count" -gt 9 ]; then nums="1-9"; fi
@@ -275,6 +297,43 @@ ab_prompt_select() {
 	done
 }
 
+# ab_prompt_choose — a menu that returns MEANING, not a position.
+#
+#   ab_prompt_choose [--default <id>] "<title>" <id> "<label>" [<id> "<label>"]...
+#   REPLY_ID holds the chosen id. Returns 1 when the user cancels.
+#
+# A menu that hands back a position makes every caller map position to meaning
+# by hand, and that mapping goes wrong: ab_prompt_select returns a ZERO-based
+# index while its --default is one-based, so a caller that reads the index
+# one-based acts on the wrong option.
+#
+# The id never moves when an option is added, reordered or hidden on a platform,
+# so a caller written against ids cannot go stale either.
+ab_prompt_choose() {
+	local dflt_id=""
+	while :; do
+		case "${1:-}" in
+			--default) dflt_id="$2"; shift 2 ;;
+			*) break ;;
+		esac
+	done
+	local title="$1"; shift
+	local -a _ids=() _labels=()
+	while [ "$#" -ge 2 ]; do _ids+=("$1"); _labels+=("$2"); shift 2; done
+	REPLY_ID=""
+	[ "${#_ids[@]}" -gt 0 ] || return 2
+
+	local _i _n=1 _dflt=1
+	for _i in "${_ids[@]}"; do
+		[ "$_i" = "$dflt_id" ] && _dflt="$_n"
+		_n=$((_n + 1))
+	done
+
+	ab_prompt_select --default "$_dflt" "$title" "${_labels[@]}" || return 1
+	# shellcheck disable=SC2034  # the caller reads it, like REPLY above
+	REPLY_ID="${_ids[$REPLY]}"
+}
+
 # Multi-choice checkbox menu. Result: REPLY contains space-separated zero-based indices.
 # Options: [--default "1 3"] [--required] — 1-based preselected rows.
 ab_prompt_multi() {
@@ -295,6 +354,10 @@ ab_prompt_multi() {
 		if [ "$i" -ge 1 ] && [ "$i" -le "$count" ]; then selected="$selected $i"; fi
 	done
 	selected="${selected# }"
+	if _ab_unattended; then
+		for i in $selected; do REPLY="$REPLY $((i - 1))"; done
+		REPLY="${REPLY# }"; _ab_said "$title" "rows ${selected:-none}"; return 0
+	fi
 	ab_prompt_begin || return 2
 	local nums="1-$count"
 	if [ "$count" -gt 9 ]; then nums="1-9"; fi
@@ -344,9 +407,19 @@ ab_prompt_confirm() {
 		esac
 	done
 	local title="$1" answer key
+	if _ab_unattended; then
+		_ab_said "$title" "$dflt"
+		[ "$dflt" = no ] && return 1 || return 0
+	fi
 	if ! ab_prompt_begin; then
-		case "$dflt" in no) printf '%s [y/N] ' "$title" ;; *) printf '%s [Y/n] ' "$title" ;; esac > "$AB_PROMPT_TTY" 2>/dev/null
-		read -r answer < "$AB_PROMPT_TTY" || answer=""
+		if [ "$AB_PROMPT_TTY" = /dev/stdin ]; then
+			# Piped input is read-only on Linux; never overwrite the answer stream.
+			case "$dflt" in no) printf '%s [y/N] ' "$title" ;; *) printf '%s [Y/n] ' "$title" ;; esac >&2
+			read -r answer || answer=""
+		else
+			case "$dflt" in no) printf '%s [y/N] ' "$title" ;; *) printf '%s [Y/n] ' "$title" ;; esac > "$AB_PROMPT_TTY" 2>/dev/null
+			read -r answer < "$AB_PROMPT_TTY" || answer=""
+		fi
 		case "$answer" in
 			"") [ "$dflt" = no ] && return 1 || return 0 ;;
 			[Yy]*) return 0 ;; *) return 1 ;;
@@ -393,7 +466,16 @@ ab_prompt_text() {
 	done
 	local title="$1" line=""
 	[ -n "$title" ] || return 2
+	if _ab_unattended; then
+		REPLY="$dflt"
+		if [ -n "$dflt" ]; then _ab_said "$title" "$dflt"; return 0; fi
+		if [ "$required" = 1 ]; then _ab_said "$title" "(no default: left unanswered)"; return 1; fi
+		_ab_said "$title" "(empty)"; return 0
+	fi
 	if [ "$required" = 1 ]; then title="$title (required)"; fi
+	# fd 3 is opened by ab_prompt_begin, which this prompt does not call (it keeps the
+	# terminal canonical); as the first prompt of a process it must open it itself.
+	{ : >&3; } 2>/dev/null || exec 3<> "$AB_PROMPT_TTY" || return 1
 	printf '\033[2K%s' "$title" >&3
 	if [ -n "$dflt" ]; then printf ' [%s]' "$dflt" >&3; fi
 	printf ': ' >&3
@@ -420,7 +502,7 @@ if [ "${AB_PROMPT_HELPER_STANDALONE:-}" = 1 ]; then
 			while [ "${1:-}" = "--default" ]; do _dv="$2"; shift 2; done
 			if [ -n "$_dv" ]; then ab_prompt_text --default "$_dv" "${1:-Input}"; else ab_prompt_text "${1:-Input}"; fi
 			printf '%s\n' "$REPLY" ;;
-		*) printf 'usage: %s {select|multi|confirm} ...\n' "$0" >&2; exit 2 ;;
+		*) printf 'usage: %s {select|multi|confirm|text} ...\n' "$0" >&2; exit 2 ;;
 	esac
 	exit $?
 fi
@@ -1098,7 +1180,7 @@ for pair in $tools; do
   if command -v "$cmd" >/dev/null 2>&1; then
     case "$cmd" in node) v="$(node -v)";; bun) v="$(bun --version)";; jq) v="$(jq --version | sed 's/jq-//')";; brew) v="$(brew --version | head -1 | awk '{print $2}')";; *) v="";; esac
     row "✓" "$G" "$lbl" "$v"
-  else row "⚠" "$Y" "$lbl" "will be installed"; fi
+  else row "⚠" "$Y" "$lbl" "offered during setup"; fi
 done
 printf '\n'
 
@@ -1138,6 +1220,7 @@ case "${ans:-y}" in [Nn]*)
     exit 0
   fi
   ln_ "  ${D}Cancelled — nothing changed.${N}"; exit 0;; esac
+_ab_refuse_dirty "$DEST" || exit $?
 printf '\n'
 gm="1"
 if [ "${AGENTBRAIN_ASSUME_YES:-}" != "1" ] && has_tty; then
@@ -1267,9 +1350,12 @@ fi
 # The add-ons a fresh install is meant to have, pre-ticked. Placed before the
 # devtools question because these are local and free of side effects, while
 # devtools fetch software: the cheap, safe offer goes first.
+# Input comes from the terminal only when there is one; without it the script
+# applies the defaults itself, and a forced </dev/tty would fail instead.
 if [ -x "$DEST/scripts/setup/setup-default-addons.sh" ]; then
   ln_ ""
-  (cd "$DEST" && bash scripts/setup/setup-default-addons.sh </dev/tty) || \
+  _da_in=/dev/null; has_tty && _da_in=/dev/tty
+  (cd "$DEST" && bash scripts/setup/setup-default-addons.sh <"$_da_in") || \
     ln_ "  ${D}Default add-ons step had issues. Later: brain addons${N}"
 fi
 
@@ -1296,11 +1382,27 @@ elif [ -f "$DEST/scripts/setup/setup-devtools.sh" ]; then
   ln_ "  ${D}Optional devtools skipped (non-interactive). Later: bash $DEST/scripts/setup/setup-devtools.sh${N}"
 fi
 
+# Personalize is the last question of the installer: setup.sh leaves it here
+# (AGENTBRAIN_INSTALLER), so no technical step follows the human questions.
+# Unattended runs skip it, as does a brain that is already personalized.
+if has_tty && [ "${AGENTBRAIN_ASSUME_YES:-}" != "1" ] && [ -f "$DEST/scripts/onboard-wizard.sh" ] \
+  && ! bash "$DEST/scripts/checks/check-onboarding.sh" >/dev/null 2>&1; then
+  ln_ ""
+  if ab_prompt_confirm --default yes "Personalize your brain now? (2 minutes, no AI needed)"; then
+    bash "$DEST/scripts/onboard-wizard.sh" </dev/tty || ln_ "  ${D}Wizard skipped or failed; /onboard inside your agent covers the same ground.${N}"
+  else
+    ln_ "  ${D}Skipped. Later: brain onboard, or /onboard inside your agent.${N}"
+  fi
+fi
+
 # Hand the user a FRESH login shell: this run added PATH lines to the shell rc
 # (nvm, bun, brew, ~/.local/bin) that the current shell predates. A login shell
 # picks them all up, so `pi` works immediately — no "open a new terminal" dance.
-if has_tty && [ -t 1 ]; then
+# Never in an unattended run: a terminal can exist (wsl.exe has one) with nobody
+# at it, and an interactive shell would hold the run open.
+if has_tty && [ -t 1 ] && [ "${AGENTBRAIN_ASSUME_YES:-}" != "1" ]; then
   ln_ ""
   ln_ "  ${G}Dropping you into a fresh shell${N} ${D}(all tools on PATH) — next: ${N}${C}pi${N}${D} → ${N}${C}/login${N}${D} (first time) → ${N}${C}/onboard${N}"
   exec "${SHELL:-/bin/zsh}" -l </dev/tty
 fi
+ln_ "  ${D}Done. Open a new terminal so the PATH changes apply, then: pi${N}"

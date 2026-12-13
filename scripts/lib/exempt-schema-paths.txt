@@ -8,17 +8,18 @@
 #   - scripts/checks/check-vault-content.sh   (the detector)
 #   - system/skills/wash-vault/bin/wash-vault (the fixer)
 #
-# They used to keep separate hand-copied copies that drifted in both
-# directions: the detector exempted the core-bench fixtures while the fixer
-# did not, so `wash-vault --fix` would have rewritten 79 benchmark files that
-# doctor considers healthy. A shared list makes that drift impossible rather
-# than something to remember.
+# Two hand-kept copies drift apart, and then `wash-vault --fix` rewrites files
+# that doctor considers healthy. A shared list makes that drift impossible
+# rather than something to remember.
 #
 # Format
 #   - one fnmatch glob per line, vault-relative and `local/`-prefixed
 #   - `#` at the start of a line is a comment; blank lines are ignored
 #   - consumers that work in local/-relative paths must prepend `local/`
 #     before matching
+#   - a vault adds its own patterns (say, the data folder of a private
+#     add-on) in <vault>/config/exempt-schema-paths.txt, same format; both
+#     consumers read it after this file
 #
 # This file governs the SCHEMA rules only. wash-vault's rename rule keeps its
 # own, deliberately narrower list: filename sanitation is wanted inside
@@ -38,7 +39,7 @@ local/.trash/**/*
 local/memories/MEMORY.md
 
 # Content under sanitization-watch — out of scope here.
-# See vault/quarantine/README.md and check-vault-private.sh.
+# See check-vault-private.sh.
 local/quarantine/*
 local/quarantine/**/*
 
@@ -83,11 +84,7 @@ local/youtube-digest/**/*
 local/graphify-out/*
 local/graphify-out/**/*
 
-# Interrupted-build leftovers, preserved per the never-delete rule.
-local/graphify-out-stray-backup/*
-local/graphify-out-stray-backup/**/*
-
-# Machine-generated sitescope/uxray analysis bundles (report.md + data/).
+# Machine-generated analysis bundles (report.md + data/), e.g. from sitescope.
 local/analyses/*
 local/analyses/**/*
 local/spaces/*/analyses/*
@@ -107,17 +104,6 @@ local/spaces/*/legacy/**/*
 local/tmp/*
 local/tmp/**/*
 
-# core-bench: model-finetune training data (synthetic vault notes).
-local/addons/*/finetune/*
-local/addons/*/finetune/**/*
-
-# core-bench: benchmark run outputs — fixtures with deliberate placeholder ids.
-local/addons/*/runs/*
-local/addons/*/runs/**/*
-
-# core-bench addon benchmark report — machine-generated.
-local/reports/core-bench-*.md
-
 # Installed-skill payload: internal reference docs, templates and eval
 # workspaces are consumed by the skill, they are not vault notes.
 local/skills/*/references/*
@@ -126,10 +112,6 @@ local/skills/*/templates/*
 local/skills/*/templates/**/*
 local/skills/*-workspace/*
 local/skills/*-workspace/**/*
-
-# Tool-prototype workspaces (build scripts, HTML/JSON specs, working docs).
-local/tools/*
-local/tools/**/*
 
 # queue.sh kanban board — tool-managed, no frontmatter by design.
 local/queue/index.md
@@ -143,3 +125,18 @@ local/reviews/**/*
 # Addon runtime state — JSON, not notes.
 local/addons/*/state.json
 local/addons/*/stats.json
+
+# Packaged or shipped material: export bundles handed to someone else, an
+# add-on's or vault skill's own docs, and audit artefacts filed under a project.
+local/exports/*
+local/exports/**/*
+local/skills/*/*.md
+local/skills/*/**/*.md
+local/addons/*/README.md
+local/addons/*/CHANGELOG.md
+local/projects/*/artifacts/*
+local/projects/*/artifacts/**/*
+
+# A space's archive, mirroring local/archive above.
+local/spaces/*/archive/*
+local/spaces/*/archive/**/*

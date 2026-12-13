@@ -64,6 +64,44 @@ A note must be well-formed (valid id, frontmatter) and well-conceived (states it
 problem, its done-definition, its state). The first was enforced from the start; the
 second is the content layer that principle 3 builds.
 
+## 5. Relationships are typed, evidenced paths, not generic similarity
+
+A relationship is useful only when its **type, intermediate object (if any),
+source, and epistemic status** survive the journey from discovery to display and
+storage. Search for shared records, credits, publications, organizations,
+dependencies and explicit links as well as matching words or tags. A path
+through a third object is an *indirect* relationship; do not flatten it into a
+claim that its endpoints collaborated or are alike.
+
+**Why.** A graph of unqualified `related` edges hides why two objects appear
+together, lets weak search hints masquerade as facts, and can silently turn
+external metadata into a user's belief. Precision matters more than an
+all-purpose relevance score.
+
+**How to apply.** For every suggested link, identify the endpoints, relation
+type, direction (if meaningful), intermediate objects, scope (which record,
+release, version or time), source URI or local note, and whether the link is
+(1) directly evidenced, (2) derived by a stated path, (3) a search hypothesis,
+or (4) a person's explicit interpretation. Keep these states separate in the
+UI and in persisted data. When evidence is missing or partial, say so; do not
+invent a direct edge. Prefer specific evidenced paths when they answer the
+user's question, but never treat shared metadata as proof of resemblance or a
+personal endorsement. Exploring a candidate does not save a preference; an
+owner-authored relation requires an explicit action and their own reason.
+
+**Example.** `Person A --credited on--> Record R <--credited on-- Person B`
+means the credit is shared on *R*; the credit alone does not establish that A
+and B recorded together. `A --published by--> Publisher P <--published by-- B`
+is an indirect shared-publisher path, not a direct collaboration. A shared tag
+is only a search lead. In an agentBrain vault, apply the same distinction to
+notes sharing a source, project or dependency: keep the source and the typed
+path, rather than adding an unexplained `related` link.
+
+**Scope.** This is an agent reasoning and presentation rule, not a new global
+note schema or automatic inference engine. Existing typed systems (for example
+CMDB `depends_on`/`hosted_on`/`provides`) keep their own schemas; do not rewrite
+old notes or generate edges solely because this principle exists.
+
 ## How to add a principle
 
 When a review surfaces a rule that should govern all future work, add it here with a

@@ -17,11 +17,14 @@
 # per-project memory dirs back in place. Idempotent; safe to re-run.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BRAIN_ROOT="$(cd "$HERE/../../.." && pwd)"
+BRAIN_ROOT="${AGENTBRAIN_DIR:-$(cd "$HERE/../../.." && pwd)}"
+
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$BRAIN_ROOT/scripts/lib/agent-dirs.sh"
 LOCAL_CONFIG="$BRAIN_ROOT/vault/memories/claude-redirect-config.json"
 LOG_FILE="$BRAIN_ROOT/vault/memories/.claude-redirect.log"
-SETTINGS="$HOME/.claude/settings.json"
-PROJECTS_ROOT="$HOME/.claude/projects"
+SETTINGS="$(claude_settings_file)"
+PROJECTS_ROOT="$(claude_projects_dir)"
 
 RESTORE=0
 PURGE=0

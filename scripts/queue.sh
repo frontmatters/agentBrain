@@ -6,10 +6,14 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/lib/vault.sh
 . "$ROOT_DIR/scripts/lib/vault.sh"
+# shellcheck source=scripts/lib/addons-path.sh
+. "$ROOT_DIR/scripts/lib/addons-path.sh"
 QUEUE_DIR="$VAULT_DIR/queue"
 queue_rel() { printf 'vault/%s' "${1#"$VAULT_DIR"/}"; }
-EMIT_BIN="${QUEUE_EMIT_BIN:-$ROOT_DIR/system/addons/event-bus/bin/brain-emit}"
-POLL_BIN="${QUEUE_POLL_BIN:-$ROOT_DIR/system/addons/event-bus/bin/brain-poll}"
+# The bus the queue drives is whichever event-bus is active: a vault-installed
+# or linked copy wins over the bundled one (scripts/lib/addons-path.sh).
+EMIT_BIN="${QUEUE_EMIT_BIN:-$(addon_dir event-bus)/bin/brain-emit}"
+POLL_BIN="${QUEUE_POLL_BIN:-$(addon_dir event-bus)/bin/brain-poll}"
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 slugify() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-60; }
 

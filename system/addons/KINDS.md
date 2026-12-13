@@ -23,9 +23,8 @@ The manifest and the add-on's own public files are the source of truth; counts m
 | id | kind | reason | evidence |
 | --- | --- | --- | --- |
 | agent-browser | adapter | Registry entry that installs Vercel Labs' standalone browser CLI from npm; no local code. Validated against 0.27.0. | `agent-browser/README.md` (Upstream, Version pinning) |
-| agentbrain-imsg | adapter | `bin/agentbrain-imsg` is a send-guard that `exec`s the standalone `imsg` tool, which has its own (legacy) factory. | `agentbrain-imsg/bin/agentbrain-imsg`; `agentbrain-imsg/README.md` |
+| agent-dashboard | framework | Live dashboard of the running agent tabs written for agentBrain (`server/`, `web/`, `bin/agent-dashboard`), own smoke test; 0.1.0 packages the earlier standalone dashboard. | `agent-dashboard/server/`, `agent-dashboard/bin/` |
 | agentbrain-mcp | framework | MCP server over the vault, written for agentBrain (`src/`), own `bun test`. | `agentbrain-mcp/src/`, `agentbrain-mcp/package.json` |
-| agentbrain-pigeonpipe | adapter | README: "adapter around the standalone `pigeonpipe` tool"; pigeonpipe has its own factory. | `agentbrain-pigeonpipe/README.md` |
 | anthropic-skills | vendored | Pointer to Anthropic's skill collection; the content is Anthropic's, installed from upstream. | `anthropic-skills/README.md` (Upstream & license) |
 | bloop | framework | In-house agentBrain workflow skill (SKILL.md only), author frontmatters. No test suite exists yet. | `bloop/SKILL.md`, `bloop/README.md` |
 | brain-explain | framework | agentBrain renderer for vault notes (`bin/`, `lib/`), own tests. | `brain-explain/lib/`, `brain-explain/tests/` |
@@ -34,6 +33,7 @@ The manifest and the add-on's own public files are the source of truth; counts m
 | claude-memory-redirect | framework | Hooks and scripts that route Claude memory into the vault; agentBrain-only. | `claude-memory-redirect/*.sh`, `tests/test-redirect.sh` |
 | event-bus | framework | agentBrain's filesystem pub/sub transport, specified in `SPEC*.md`. | `event-bus/SPEC.md`, `event-bus/tests/` |
 | extract-learnings | framework | Pre-compact hook plus `core.ts` that writes vault learnings. | `extract-learnings/core.ts`, `tests/core.test.ts` |
+| feed-digest | framework | RSS/Atom ingestion written for agentBrain (`src/`, `bin/feed-digest`), own `bun test`; the written counterpart of youtube-digest. | `feed-digest/src/`, `feed-digest/package.json` |
 | git-email-guard | framework | Pre-commit hook shipped and installed by agentBrain. | `git-email-guard/hooks/`, `tests/` |
 | goal | framework | Goal logic and CLI for agentBrain agents; consumed by the Pi extension in this repo. | `goal/lib/core.ts`, `goal/README.md` (Layout) |
 | graphify | adapter | README: "wraps the upstream `graphifyy` PyPI package with an agentBrain-aware CLI"; upstream safishamsi/graphify. | `graphify/README.md`, `graphify/install.sh` |
@@ -44,6 +44,7 @@ The manifest and the add-on's own public files are the source of truth; counts m
 | llm-config | framework | Implements agentBrain's local-first LLM resolution from `system/security-policy.md`. | `llm-config/README.md` |
 | lottie-animator | vendored | Snapshot of obeskay/lottie-animator-skill (MIT), vendored 2026-08-04. | `lottie-animator/SKILL.md` (PROVENANCE comment), `CHANGELOG.md` |
 | pubcheck | framework | Its only source is this directory (`bin/pubcheck`; `~/.local/bin/pubcheck` links here); no separate repo or factory. Borderline: the README calls it "a plain CLI". | `pubcheck/README.md`, `pubcheck/bin/` |
+| rea | adapter | Registers morluto/rea's standalone MCP server and skill via the pinned npm package `rea-agents` (6.2.0); no local code besides `uninstall.sh`. | `rea/README.md` (Install, Version pinning) |
 | routa | adapter | Registry entry and skill for phodal/routa, a standalone CLI and desktop app (npm `routa-cli`, pin 0.18.1 recommended). | `routa/README.md` (Upstream & license, Install) |
 | secrets-helper | adapter | README: "Thin integration addon for secrets-helper ... does not vendor the tool"; the tool has its own repo. | `secrets-helper/README.md` |
 | security-pipeline | framework | agentBrain scaffolder for CI security workflows (own templates and injection-sink pack). It generates config for Semgrep, OSV and ZAP but does not wrap any of them. | `security-pipeline/templates/`, `tests/` |
@@ -55,7 +56,6 @@ The manifest and the add-on's own public files are the source of truth; counts m
 | still-needed | framework | Its only source is this directory (`~/bin/still-needed` links here); no separate repo. | `still-needed/bin/`, `tests/test-still-needed.sh` |
 | trailofbits-skills | vendored | Pointer to Trail of Bits' security skill collection (content authored by them); CC-BY-SA-4.0 per the upstream LICENSE, checked 2026-09-30. | `trailofbits-skills/README.md` |
 | understand-anything | vendored | Pointer to Lum1104/Understand-Anything skills and plugin (MIT). | `understand-anything/README.md` (Upstream & license) |
-| uxray | framework | README: "In-house methodology"; agentBrain skill only. No test suite exists yet. | `uxray/README.md`, `uxray/SKILL.md` |
 | web-interface-guidelines | vendored | Verbatim snapshot of vercel-labs/web-interface-guidelines `command.md` (MIT), pulled 2026-07-26. | `web-interface-guidelines/README.md` (Snapshot provenance) |
 | weekly-review | framework | Weekly vault summary written for agentBrain. | `weekly-review/bin/`, `tests/test-weekly-review.sh` |
 | youtube-digest | framework | Ingestion code written for agentBrain (`src/`). It calls yt-dlp as a dependency but is not a thin layer over it. | `youtube-digest/src/`, `package.json` |

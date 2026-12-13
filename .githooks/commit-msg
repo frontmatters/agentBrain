@@ -29,6 +29,14 @@ if [ -x "$ROOT/scripts/checks/check-em-dash.sh" ]; then
 	bash "$ROOT/scripts/checks/check-em-dash.sh" --message "$MSG_FILE" >/dev/null || exit 1
 fi
 
+# A message that says what a cleanup removed points readers at the history. A
+# warning here, not a block: the pattern cannot tell every product sentence from
+# a signpost; doctor (changelogs) and the release review are the gates.
+if [ -x "$ROOT/scripts/checks/check-signposts.sh" ]; then
+	sp_rc=0; bash "$ROOT/scripts/checks/check-signposts.sh" --message "$MSG_FILE" || sp_rc=$?
+	if [ "$sp_rc" -eq 1 ]; then echo "commit-msg: reword it neutrally if it points at removed material" >&2; fi
+fi
+
 # A message that names a file the commit does not carry, while that file sits
 # dirty behind a symlink shim: the commit describes work not in the tree.
 if [ -x "$ROOT/scripts/checks/check-shim-staging.sh" ]; then

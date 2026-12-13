@@ -28,7 +28,7 @@ TMP_FILE="${OUT_FILE}.tmp.$$"
 mkdir -p "$(dirname "$OUT_FILE")"
 
 python3 - "$FINDINGS_DIR" "$OUT_FILE" "$TMP_FILE" "$ROOT_DIR" <<'PY'
-import json, os, glob, sys, subprocess, shutil
+import json, os, glob, sys, subprocess, shutil, re
 from datetime import datetime, timezone
 from collections import Counter
 
@@ -116,7 +116,110 @@ due = [row for row in reminders if row[:10] <= today]
 if due:
     lines.extend(["## Reminders due", "Mention these to the owner before anything else:"])
     lines.extend(f"- {row}" for row in due)
+    # Reminder titles stay stable for queue deduplication. Resolve live blockers
+    # when rendering, so a closed session does not leave a stale PID in the note.
+    if any(re.search(r"  Finish pi [0-9]+\.[0-9]+\.[0-9]+ tool update$", row) for row in due):
+        try:
+            blockers = subprocess.check_output(
+                ["bash", os.path.join(root_dir, "scripts/tool-update.sh"), "pi", "blockers"],
+                text=True, stderr=subprocess.DEVNULL, timeout=5,
+            ).splitlines()
+            if blockers and not blockers[0].startswith("No switched update"):
+                lines.append("- Pi update blocked by: " + "; ".join(blockers) + ". Close these sessions before `brain tool-update pi finish` (do not force).")
+            elif not blockers:
+                lines.append("- No pre-switch Pi sessions remain; run `brain tool-update pi finish`.")
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            pass  # The reminder stays visible even if runtime inspection fails.
     lines.append("")
+# Findings an add-on marks for the session start: an open finding with a
+# "startup" field goes before anything else, under that title, until the add-on
+# clears it. The add-on owns the title; this script names no add-on.
+alerts = {}
+for fp in files:
+    try:
+        data = json.load(open(fp))
+    except (OSError, json.JSONDecodeError):
+        continue
+    for f in data.get("findings", []) if isinstance(data, dict) else []:
+        title = f.get("startup") if isinstance(f, dict) else None
+        if isinstance(title, str) and title.strip() and f.get("status", "open") == "open":
+            alerts.setdefault(" ".join(title.split())[:60], []).append(f)
+for title, fs in alerts.items():
+    lines.extend([f"## {title}", "Mention these to the owner before anything else:"])
+    lines.extend(f"- {f.get('message', f.get('id'))} Fix: {f.get('suggested_action', '')}" for f in fs)
+    lines.append("")
+# Open git work: the few items worth a word at session start, so work a cut-off
+# session left behind is seen by the next one, whatever agent that is.
+try:
+    ow = json.load(open(os.path.join(findings_dir, "check-open-work.json")))
+    ow = [f for f in ow.get("findings", []) if f.get("status", "open") == "open" and f.get("severity") == "medium"]
+except (OSError, json.JSONDecodeError):
+    ow = []
+if ow:
+    ow.sort(key=lambda f: (":dirty-shared:" not in f.get("id", ""), -int(f.get("count") or f.get("age_days") or 0)))
+    lines.extend(["## Open git work", "Work that never came back to its default branch. Mention it when you work in one of these repos:"])
+    lines.extend(f"- {f.get('message', f.get('id'))}" for f in ow[:5])
+    if len(ow) > 5:
+        lines.append(f"- and {len(ow) - 5} more: run `still-needed --all`")
+    lines.append("")
+# Machines that stopped syncing: each one's sync-vault writes hosts/<host>/sync.json with
+# the day it last synced. Older than two days means its notes and jobs drift from this
+# one, and nothing else would show it.
+import datetime
+hosts_dir = os.path.join(os.path.realpath(os.environ.get('AGENTBRAIN_VAULT') or os.environ.get('VAULT_DIR') or os.path.join(root_dir, 'vault')), 'hosts')
+stale = []
+for hb in sorted(glob.glob(os.path.join(hosts_dir, '*', 'sync.json'))):
+    try:
+        day = datetime.date.fromisoformat(json.load(open(hb)).get('date', ''))
+    except (OSError, ValueError, TypeError, AttributeError):
+        continue
+    age = (datetime.date.today() - day).days
+    if age > 2:
+        stale.append(f"- {os.path.basename(os.path.dirname(hb))}: last sync {day} ({age} days ago)")
+if stale:
+    lines.extend(["## Machines not syncing", "Mention these to the owner: run `bash scripts/sync/sync-vault.sh` on that machine, or check its backup job:"])
+    lines.extend(stale)
+    lines.append("")
+# Devices without a CI: every device gets a CMDB check. The
+# coverage check is advisory and per machine, so it stays out of the doctor and reports
+# here: one line per tailnet device or ssh host that no note in any space describes.
+try:
+    cov = subprocess.run(
+        ["bash", os.path.join(root_dir, "scripts/checks/check-cmdb-coverage.sh")],
+        text=True, capture_output=True, timeout=20,
+        env={k: v for k, v in os.environ.items() if k not in ("AGENTBRAIN_CONTEXT", "AGENTBRAIN_SPACE")},
+    ).stdout.splitlines()
+except (OSError, subprocess.TimeoutExpired):
+    cov = []
+new_devices = [l.strip().lstrip("· ").split(" has no CI")[0] for l in cov if " has no CI" in l]
+if new_devices:
+    lines.extend(["## Devices not in the CMDB",
+        "Mention these to the owner: add a device note (`bash scripts/new-note.sh device vault/devices/<name>`), or list a device deliberately not tracked in vault/config/cmdb-ignore.txt:"])
+    lines.extend(f"- {d}" for d in new_devices[:10])
+    if len(new_devices) > 10:
+        lines.append(f"- and {len(new_devices) - 10} more: run `bash scripts/checks/check-cmdb-coverage.sh`")
+    lines.append("")
+# An enabled add-on may add its own section: an executable bin/startup-section in
+# its directory prints markdown (at most 12 lines, 10 s). The add-on owns what it
+# says, including keeping untrusted text out of it; this script names no add-on.
+vault_root = os.path.realpath(os.environ.get('AGENTBRAIN_VAULT') or os.environ.get('VAULT_DIR') or os.path.join(root_dir, 'vault'))
+state_root = os.environ.get('ADDONS_STATE') or os.path.join(vault_root, 'addons')
+for enabled in sorted(glob.glob(os.path.join(state_root, '*', 'enabled'))):
+    addon = os.path.basename(os.path.dirname(enabled))
+    for base in (state_root, os.path.join(root_dir, 'system', 'addons')):
+        section = os.path.join(base, addon, 'bin', 'startup-section')
+        if os.path.isfile(section) and os.access(section, os.X_OK):
+            break
+    else:
+        continue
+    try:
+        out = subprocess.run([section], text=True, capture_output=True, timeout=10,
+                             env={**os.environ, 'AGENTBRAIN_VAULT': vault_root}).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        continue
+    out = [l.rstrip() for l in out.splitlines()][:12]
+    if any(l.strip() for l in out):
+        lines.extend(out + [''])
 lines.append(f"Generated: {generated}")
 lines.append("")
 

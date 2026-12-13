@@ -19,12 +19,16 @@ UNIT_DIR="${HOME_DIR}/.config/systemd/user"
 UNIT="${UNIT_DIR}/agentbrain-harness-web.service"
 
 usage() { echo "Usage: $0 enable|disable|status"; }
+# Only enable needs the abh binary: disable must work after ABH itself is gone
+# (uninstall.sh calls it), or the login service outlives the program it starts.
 if ! command -v abh >/dev/null 2>&1; then
-  if [ "$ACTION" = status ]; then echo "agentBrain Harness autostart: not installed (ABH missing)"; exit 0; fi
-  echo "agentBrain Harness is not installed — install @agentbrain-harness/abh first" >&2
-  exit 1
+  if [ "$ACTION" = status ] && [ ! -f "$PLIST" ] && [ ! -f "$UNIT" ]; then echo "agentBrain Harness autostart: not installed (ABH missing)"; exit 0; fi
+  if [ "$ACTION" = enable ]; then
+    echo "agentBrain Harness is not installed — install @agentbrain-harness/abh first" >&2
+    exit 1
+  fi
 fi
-ABH_BIN="$(command -v abh)"
+ABH_BIN="$(command -v abh 2>/dev/null || true)"
 
 mac_enable() {
   mkdir -p "$(dirname "$PLIST")" "$LOG_DIR"

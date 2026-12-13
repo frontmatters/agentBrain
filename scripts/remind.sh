@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)"
 # shellcheck source=scripts/lib/vault.sh
 . "$ROOT/scripts/lib/vault.sh"
-usage() { echo 'usage: brain remind "text" --on YYYY-MM-DD [--scope S] [--force] | [list [--wide|--plain]] | done <id>' >&2; exit 2; }
+usage() { echo 'usage: brain remind "text" --on YYYY-MM-DD [--scope S] [--force] | [list [--wide|--plain]] | done <id> | cancel <id>' >&2; exit 2; }
 case "${1:-}" in
   ''|list)
     # A table for a person; `--plain` (or output that is not a terminal) keeps
@@ -63,9 +63,10 @@ for due, w, title, short in table:
     print(f'{due:<10}  {w:<{wd}}  {cut(title):<{tw}}  {short}')
 PY
     ;;
-  done)
+  done|cancel)
     [ "$#" -eq 2 ] || usage
-    # Only close reminders, not arbitrary queue tasks.
+    # Only close reminders, not arbitrary queue tasks. `cancel` is for a reminder
+    # whose reason went away (e.g. a rolled-back update), not one that was handled.
     # A full id or a unique prefix of 8+ characters, as `list` shows it.
     [ "${#2}" -ge 8 ] || { echo "remind: give at least 8 characters of the id" >&2; exit 1; }
     ids="$(bash "$ROOT/scripts/remind.sh" list --plain | awk -v p="$2" 'index($2, p) == 1 { print $2 }')"
@@ -74,7 +75,7 @@ PY
       1) ;;
       *) echo "remind: $2 matches more than one reminder; give more of the id" >&2; exit 1 ;;
     esac
-    exec bash "$ROOT/scripts/queue.sh" "done" "$ids"
+    exec bash "$ROOT/scripts/queue.sh" "$1" "$ids"
     ;;
   *)
     title="$1"; shift

@@ -96,15 +96,21 @@ case "$MODE" in
 	fi
 	# A private add-on (manifest `distribution: private`) does not ship.
 	private_re="$(cd "$docs_root" && grep -lE '^distribution:[[:space:]]*private([[:space:]]|$)' system/addons/*/manifest.md 2>/dev/null | sed 's#/manifest\.md$#/#' | paste -sd'|' -)"
-	hits="$(cd "$docs_root" && git ls-files -- '*.md' '*.json' '*.example' | grep -vE '(^|/)CHANGELOG\.md$|(^|/)tests?/|node_modules/' | { if [ -n "$private_re" ]; then grep -vE "^($private_re)"; else cat; fi; } | while IFS= read -r f; do
-		skip=0
-		for pat in ${exempt[@]+"${exempt[@]}"}; do
-			# shellcheck disable=SC2254
-			case "$f" in $pat) skip=1 ;; esac
+	# The loop lives in a function: bash 3.2 (macOS /bin/bash) cannot parse a case
+	# pattern's ")" inside $( ... ).
+	_docs_hits() {
+		local f pat skip
+		while IFS= read -r f; do
+			skip=0
+			for pat in ${exempt[@]+"${exempt[@]}"}; do
+				# shellcheck disable=SC2254
+				case "$f" in $pat) skip=1 ;; esac
+			done
+			[ "$skip" -eq 1 ] && continue
+			grep -nE '(^|[^.A-Za-z0-9_/~-])local/' "$f" 2>/dev/null | grep -vE '/usr/local|\.local/' | grep -viE 'legacy|alias|older|old name|pre-rename|identity|spelling|rename|\bids?\b' | sed "s#^#$f:#"
 		done
-		[ "$skip" -eq 1 ] && continue
-		grep -nE '(^|[^.A-Za-z0-9_/~-])local/' "$f" 2>/dev/null | grep -vE '/usr/local|\.local/' | grep -viE 'legacy|alias|older|old name|pre-rename|identity|spelling|rename|\bids?\b' | sed "s#^#$f:#"
-	done)"
+	}
+	hits="$(cd "$docs_root" && git ls-files -- '*.md' '*.json' '*.example' | grep -vE '(^|/)CHANGELOG\.md$|(^|/)tests?/|node_modules/' | { if [ -n "$private_re" ]; then grep -vE "^($private_re)"; else cat; fi; } | _docs_hits)"
 	if [ -n "$hits" ]; then
 		echo "check-vault-spelling: prose names local/ as a place; the vault is vault/ (or say why local/ is meant: old name, alias, id spelling):" >&2
 		printf '%s\n' "$hits" | sed 's/^/  /' >&2

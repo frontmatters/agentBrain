@@ -3,10 +3,9 @@
 # setup-default-addons.sh — switch on the add-ons a fresh install is meant to
 # have, and let the user untick them.
 #
-# Until this existed, a fresh install enabled nothing at all. The payload was
-# there and every add-on was off, so the layer was only reachable by someone who
-# already knew `/addons` existed. "Ships" and "is on" were the same decision
-# made once, in the wrong direction.
+# Without this, a fresh install enables nothing at all: the payload is there
+# and every add-on is off, so the layer is only reachable by someone who
+# already knows `/addons` exists.
 #
 # An add-on qualifies by carrying `default_enabled: true` in its manifest.
 # check-addons refuses that field on anything that fetches software, sends
@@ -21,8 +20,8 @@ set -uo pipefail
 # WARNING for anyone testing this: ADDONS_STATE does not isolate you. Enabling
 # an add-on syncs agent skill links, and that sync PRUNES links whose add-on is
 # absent from the state it was handed. Point ADDONS_STATE at a fixture and the
-# prune runs against the real ~/.claude, ~/.copilot and ~/.pi skill dirs, which
-# is how this script's own first test emptied them. Test in a throwaway HOME.
+# prune runs against the real ~/.claude, ~/.copilot and ~/.pi skill dirs and can
+# empty them. Test in a throwaway HOME.
 ROOT_DIR="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.." && pwd)"
 cd "$ROOT_DIR" || exit 1
 STATE="${ADDONS_STATE:-vault/addons}"
@@ -61,9 +60,9 @@ enable() {
 	for id in "$@"; do
 		# install, not enable. The documented lifecycle is privacy gate, install
 		# step, enable, health check, and `enable` is only the third of those: it
-		# flips the marker and syncs skills. Enabling shorthand without its
-		# install step left the glossary unwritten, and the check that only runs
-		# for an ENABLED addon then reported drift on a fresh machine.
+		# flips the marker and syncs skills. An add-on enabled without its
+		# install step misses what that step writes (shorthand's glossary), and
+		# the checks that run for an enabled add-on then report drift.
 		# ADDONS_ASSUME_YES carries the consent that already happened. The privacy
 		# gate refuses to enable without a terminal, which is right in general and
 		# wrong here: the user either ticked this list or is running headless,

@@ -35,9 +35,9 @@ instruction — so honor it; do not write while the flag is present. Toggle with
 
 ## Session start
 
-1. Read the public framework hot set — the canonical list is **`system/rules.md` Step 1** (patterns, troubleshooting, rules, skills, lifecycle). Read `system/integrations/opensrc.md` too if working with any npm/PyPI/crates.io dependency.
+1. Read the framework hot set — the canonical list is **`system/rules.md` Step 1** (rules, shared/client config, live alerts). Search patterns and troubleshooting before relevant work, then read matching sections. Read `system/integrations/opensrc.md` too if working with any npm/PyPI/crates.io dependency.
 2. Read private context when relevant:
-   - Preference scopes, in order when present:
+   - Relevant preference notes (inspect `When`/`Wanneer` first), in order when present:
      - `vault/preferences/organization/` — organization-wide rules/context
      - `vault/preferences/team/` — team agreements/context
      - `vault/preferences/personal/` — individual preferences/style
@@ -57,9 +57,10 @@ instruction — so honor it; do not write while the flag is present. Toggle with
    - relevant `vault/integrations/*.md`
    - `vault/security/README.md`
    - relevant `vault/security/**/*.md`
-5. Use documented secrets-helper/keychain helpers first.
-6. Never print or persist token values.
-7. **agentBrain self-update** — if the session context contains a line starting with `[agentBrain] An update is available`, ask the user whether to update; on a yes, run `scripts/brain-update.sh`. This is agent-neutral: the `ask` auto_update mode hands the decision to you (any consuming agent) because the session-start hook has no TTY of its own.
+5. **Apple app signing is a capability check, not an account assumption.** For an iOS/macOS app build or device-install request, consult the relevant `vault/integrations/` and `vault/security/` notes **before** declaring signing unavailable or asking the owner to set it up. Inspect the actual project team/bundle ID, valid (not merely present) signing identities, provisioning profiles, and target-device availability. A simulator or unsigned build proves compilation, not device install. Report the first verified blocker; do not register identifiers, rotate certificates, or publish on an inferred authorization.
+6. Use documented secrets-helper/keychain helpers first. **Before asking for a login or claiming API access is absent, prove the negative across both the current credential inventory and any documented legacy store/helper.** A missing name in one tier, environment variable, or vault note does not prove a capability is unavailable. Search integration/security/project notes and existing scripts for the exact auth route; inspect credential *names/presence* in documented stores without printing values; run a harmless read-only capability request when possible. Report which sources were checked and the verified failure, or say access is still unverified. Never ask the owner to log in as a shortcut around an untested documented API path. Never migrate, expose, or write with a legacy credential without a separate reason and authorization.
+7. Never print or persist token values.
+8. **agentBrain self-update** — if the session context contains a line starting with `[agentBrain] An update is available`, ask the user whether to update; on a yes, run `scripts/brain-update.sh`. This is agent-neutral: the `ask` auto_update mode hands the decision to you (any consuming agent) because the session-start hook has no TTY of its own.
 
 ## Private skill extensions
 
@@ -182,6 +183,14 @@ management, CRM, finance, …), follow this permission model:
 
 Store integration notes under `vault/integrations/`. See `system/security-guidance.md`
 for the full credential-management policy.
+
+## Decisions for the owner
+
+When you put a real choice to the owner (something the owner must decide, not
+something you may decide yourself under the project's conventions), write it
+with the `brief` skill (`system/skills/brief/SKILL.md`): what it is, what was
+found, the options in a plain-language table, what it costs, an honest caveat,
+then one line of advice and the choice. Technical detail stays in your report.
 
 ## Model routing (delegation)
 

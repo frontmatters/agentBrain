@@ -11,6 +11,10 @@ Agent-agnostic wrapper around `scripts/queue.sh` — the markdown-native work qu
 + dispatch. Items are `type: task` notes under `vault/queue/<scope>/`; status lives
 in frontmatter. See `SKILL.md` for the command surface (add/start/done/dispatch/board).
 
+Task readiness and completion follow the lightweight, risk-cascaded DoR/DoD
+in `system/work-note-contract.md`. The queue's `verify:` command is one proof,
+not the whole completion gate or permission to merge/deploy.
+
 `brain remind "text" --on YYYY-MM-DD [--scope S]` creates a queue task with a
 `due:` field; `brain remind list` orders open dated tasks by due date (overdue
 first), and `brain remind done <id>` uses queue's `done`. Past dates require

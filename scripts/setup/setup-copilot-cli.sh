@@ -18,7 +18,10 @@ NC='\033[0m'
 # shellcheck source=scripts/agentbrain-pointer.sh
 source "$VAULT/scripts/agentbrain-pointer.sh"
 
-COPILOT_DIR="$AGENT_HOME/.copilot"
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$VAULT/scripts/lib/agent-dirs.sh"
+
+COPILOT_DIR="$(copilot_dir)"
 COPILOT_INSTRUCTIONS="${COPILOT_DIR}/copilot-instructions.md"
 
 # Not installed → exit 2 (not applicable). The runner groups all such skips into one line.

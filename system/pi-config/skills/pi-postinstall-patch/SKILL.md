@@ -33,29 +33,11 @@ The script is idempotent. It only patches files that exist and prints skipped ta
 node --test tests/gzip-json.test.mjs
 ```
 
-## Enable automatic post-update patching
+## After an update
 
-Create this local config file:
-
-```bash
-cat > ~/.pi/agent/pi-postinstall-patch.json <<'JSON'
-{
-  "postInstall": true
-}
-JSON
-```
-
-The Pi wrapper at `~/.pi/agent/bin/pi` will run the patch script after `pi update pi`
-when this config contains `"postInstall": true`.
-
-Alternatively, enable for one command:
-
-```bash
-PI_POSTINSTALL_PATCH=1 pi update pi
-```
+Use `brain tool-update pi` for safe side-by-side upgrades. If compatibility patches are needed, run the patch script manually after `brain tool-update pi finish`. The Pi wrapper only notifies about newer versions; it does not update or patch automatically.
 
 ## Notes
 
 - These patches modify local package-manager output under global `node_modules`.
-- A future Pi update can overwrite them; rerun this skill or enable automatic post-update patching.
-- Keep real machine-specific config in `~/.pi/agent/pi-postinstall-patch.json` or `vault/`, not in public docs.
+- A future Pi update can overwrite them; rerun this skill after finishing the update.

@@ -5,7 +5,7 @@
 # theme is written; after 3 failed passes nothing is written (no half-built theme).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "$HERE/../../../.." && pwd)"
+ROOT="${AGENTBRAIN_DIR:-$(cd "$HERE/../../../.." && pwd)}"
 # shellcheck source=scripts/lib/vault.sh
 . "$ROOT/scripts/lib/vault.sh"
 LOCAL_THEMES="${EXPLAINERS_LOCAL_THEMES:-$VAULT_DIR/explainers/themes}"

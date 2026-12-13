@@ -15,7 +15,10 @@ NC='\033[0m'
 # shellcheck source=scripts/agentbrain-pointer.sh
 source "$VAULT/scripts/agentbrain-pointer.sh"
 
-CLAUDE_DIR="$AGENT_HOME/.claude"
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$VAULT/scripts/lib/agent-dirs.sh"
+
+CLAUDE_DIR="$(claude_config_dir)"
 CLAUDE_MD="${CLAUDE_DIR}/CLAUDE.md"
 
 # A config directory alone does not prove that Claude Code is installed: macOS

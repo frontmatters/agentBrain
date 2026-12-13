@@ -173,7 +173,7 @@ Skill `SKILL.md` frontmatter: `name`, `description`, optional `argument-hint`,
 
 Opt-in, agent-agnostic external tools that enrich agentBrain without becoming core
 dependencies. Registry: `system/addons/<id>/manifest.md` (frontmatter = schema) + optional
-`SKILL.md`. Per-machine state: `vault/addons/<id>/enabled` (touch file). Managed by one
+`SKILL.md`. Per-machine state: `vault/addons/<id>/enabled` (touch file, not in git: each machine enables its own). A scheduled addon runs on the machine its CMDB note names (`hosted_on`, see `brain-cmdb`), anywhere when none is named. Managed by one
 script `scripts/addons.sh` (`status`/`install`/`enable`/`disable`/`check`/`test`).
 Static manifest validation (`scripts/checks/check-addons.sh`) is doctor-wired and may fail on a
 malformed manifest; runtime health (`addons.sh check`) is separate and never makes core

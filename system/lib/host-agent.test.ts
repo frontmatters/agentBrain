@@ -7,6 +7,7 @@ import {
   DEFAULT_ORDER,
   AGENTS,
   availableAgents,
+  chooseOllamaModel,
 } from "./host-agent";
 
 test("cleanCopilot strips the stats footer, keeps the answer", () => {
@@ -90,6 +91,23 @@ test("claude runs with every tool disabled", async () => {
   const i = built!.cmd.indexOf("--tools");
   expect(i).toBeGreaterThan(0);
   expect(built!.cmd[i + 1]).toBe("");
+});
+
+// --tools "" turns off the built-in tools only; the user's MCP servers (agentbrain's
+// brain_save_learning among them) still load. --strict-mcp-config without --mcp-config
+// loads none, so an untrusted prompt has nothing to call (OWASP ASI02).
+test("claude loads no MCP servers", async () => {
+  const cmd = (await AGENTS.find((a) => a.name === "claude")!.build("x"))!.cmd;
+  expect(cmd).toContain("--strict-mcp-config");
+  expect(cmd).not.toContain("--mcp-config");
+});
+
+// The prompt is private text: a list with only :cloud models must not send it out (LLM02).
+test("chooseOllamaModel never falls back to a cloud model", () => {
+  const head = "NAME               ID      SIZE   MODIFIED";
+  expect(chooseOllamaModel(`${head}\ngpt-oss:120b-cloud abc  -  1 day ago\nqwen3:cloud def - 2 days ago\n`)).toBeNull();
+  expect(chooseOllamaModel(`${head}\nqwen3:cloud def - 2 days ago\n`)).toBeNull();
+  expect(chooseOllamaModel(`${head}\nqwen3:cloud def - x\nllama3.2:3b ghi 2GB x\n`)).toBe("llama3.2:3b");
 });
 
 test("pi runs with no tools", async () => {

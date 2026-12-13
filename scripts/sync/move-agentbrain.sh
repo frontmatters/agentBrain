@@ -38,18 +38,21 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo "  From: ${VAULT}"
 echo "  To:   ${NEW_VAULT}"
 echo ""
-ab_prompt_confirm --default no "Proceed?"
-echo
-[[ $REPLY =~ ^[Yy]$ ]] || {
+# ab_prompt_confirm answers through its exit status and sets no REPLY: test its
+# status inside the if, so a "no" aborts cleanly instead of tripping set -e.
+if ! ab_prompt_confirm --default no "Proceed?"; then
+	echo
 	echo "Aborted."
 	exit 0
-}
+fi
+echo
 
 # ── 1. Backup ───────────────────────────────
 
 BACKUP="${VAULT}-backup-$(date +%Y%m%d-%H%M%S)"
 echo -e "${YELLOW}Backup${NC}   → ${BACKUP}"
-rsync -a "${VAULT}/" "${BACKUP}/"
+# cp -Rp preserves symlinks, modes and timestamps without requiring rsync on CI.
+cp -Rp "$VAULT" "$BACKUP"
 
 # ── 2. Move ─────────────────────────────────
 
@@ -117,21 +120,22 @@ with open('$HOME/.config/opencode/opencode.json', 'w') as f:
 	echo -e "${GREEN}Updated${NC}  opencode.json"
 fi
 
-# Copilot / VS Code settings
-if [[ "$(uname)" = "Darwin" ]]; then
-	VSCODE_CANDIDATES=(
-		"$HOME/Library/Application Support/Code/User/settings.json"
-		"$HOME/Library/Application Support/Code - Insiders/User/settings.json"
-	)
-else
-	VSCODE_BASE="${XDG_CONFIG_HOME:-$HOME/.config}"
-	VSCODE_CANDIDATES=(
-		"${VSCODE_BASE}/Code/User/settings.json"
-		"${VSCODE_BASE}/Code - Insiders/User/settings.json"
-	)
+# Copilot / VS Code: settings and the Copilot instruction file in each User dir.
+# editor_user_dir is the one source for where that dir is (on WSL the Windows
+# one, %APPDATA%, when it exists); off macOS the Linux dir is checked as well,
+# for an editor installed inside WSL.
+# shellcheck source=scripts/lib/editors.sh
+. "$NEW_VAULT/scripts/lib/editors.sh"
+VSCODE_DIRS=()
+for _ed in vscode vscode-insiders; do
+	_d="$(editor_user_dir "$_ed")" && VSCODE_DIRS+=("$_d")
+done
+if [[ "$(uname)" != "Darwin" ]]; then
+	VSCODE_DIRS+=("${XDG_CONFIG_HOME:-$HOME/.config}/Code/User" "${XDG_CONFIG_HOME:-$HOME/.config}/Code - Insiders/User")
 fi
-for vsc_settings in "${VSCODE_CANDIDATES[@]}"; do
-	update_pointer "$vsc_settings"
+for _d in "${VSCODE_DIRS[@]}"; do
+	update_pointer "$_d/settings.json"
+	update_pointer "$_d/prompts/agentBrain.instructions.md"
 done
 
 # ── 5. Update Pi symlinks ───────────────────
@@ -198,7 +202,11 @@ fi
 
 echo ""
 echo "Running doctor..."
-VAULT="$NEW_VAULT" bash "${NEW_VAULT}/scripts/checks/doctor.sh" --summary
+# --user: the install check, which an installed release can run (the full
+# doctor needs the source checkout). A red doctor is reported, not fatal: the
+# move is done and the summary below still names the backup.
+VAULT="$NEW_VAULT" bash "${NEW_VAULT}/scripts/checks/doctor.sh" --user --summary ||
+	echo -e "${YELLOW}Doctor reported problems${NC}: run 'brain doctor' after reloading your shell"
 
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"

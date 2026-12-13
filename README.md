@@ -128,6 +128,14 @@ The fastest route is the installer (clones this repo and runs its setup; safe to
 curl -fsSL https://getagentbrain.com/install.sh | bash
 ```
 
+**Windows** runs agentBrain inside WSL2. In PowerShell:
+
+```powershell
+irm https://getagentbrain.com/install.ps1 | iex
+```
+
+It installs WSL2 with Ubuntu when missing (that step needs "Run as administrator" and a reboot; run the command again afterwards), then runs the installer above inside WSL. From there agentBrain reaches the Windows side itself: winget for Obsidian and VS Code, your Windows editors, and Claude Desktop's MCP config.
+
 Prefer explicit steps, or want the full [Pi](https://github.com/earendil-works/pi) integration on macOS? Pick an entry point — both are idempotent:
 
 **macOS with Pi** (recommended):
@@ -165,8 +173,10 @@ Transparency first — exactly what agentBrain touches on your machine:
   checkout's own remote (at most every 12 hours; `auto_update: off` in
   `vault/update/config.json` turns it off), and, only when your vault has a remote, the vault
   is synced with it (`scripts/sync/pull-vault.sh` pulls at session start; the vault's
-  post-commit hook pushes). Setup and the macOS bootstrap (`scripts/installer/bootstrap/macos.sh`) do fetch dependencies (the `git clone`, and on
-  macOS Node/bun via Homebrew) — visible in the scripts. Add-ons are opt-in and each declares a
+  post-commit hook pushes). Setup and the macOS bootstrap (`scripts/installer/bootstrap/macos.sh`) do fetch dependencies (the `git clone`, Node through nvm,
+  bun through bun.sh's installer, and on macOS Homebrew with its Brewfile tools) — visible in the
+  scripts. Each question names the command it runs; `--yes` installs nvm/Node and bun
+  without asking, never the Homebrew installer or anything that needs sudo. Add-ons are opt-in and each declares a
   `privacy:` level (`local` / `sends-docs` / `sends-all`) shown and confirmed before it is
   enabled — apart from the git syncs with your own remotes above, nothing leaves your machine
   unless you turn on an add-on that says so.
@@ -347,6 +357,7 @@ Opt-in, agent-agnostic tools under `system/addons/`. Manage via `scripts/addons.
 | `headroom-proxy`         | Local proxy that compresses tool output/context to save tokens                          |
 | `impeccable`             | Registry entry for the community `impeccable` frontend-design skill                     |
 | `incognito`              | Read-only session mode: consult the brain, write nothing                                |
+| `rea`                    | Adapter for REA, a reverse-engineering MCP and CLI for apps without source             |
 | `routa`                  | Workspace-first multi-agent delivery board                                              |
 | `secrets-helper`         | Tiered macOS-keychain secret retrieval                                                  |
 | `session-journal`        | Auto-fills `vault/sessions/session-journal.md` via Stop + PostToolUse hooks; `/journal` slash command |
@@ -355,7 +366,6 @@ Opt-in, agent-agnostic tools under `system/addons/`. Manage via `scripts/addons.
 | `still-needed`           | "Is this still needed?" relevance check across parallel sessions                        |
 | `trailofbits-skills`     | Registry entry for Trail of Bits' security skills (not vendored)                        |
 | `understand-anything`    | Interactive knowledge graph of a codebase                                               |
-| `uxray`                  | UI design critique for web, Tauri, macOS and iOS                                        |
 | `weekly-review`          | Weekly vault-activity summary (scheduled)                                               |
 | `youtube-digest`         | Sync YouTube channel transcripts into the brain (CLI + scheduled job)                   |
 
@@ -369,7 +379,7 @@ bash scripts/selftest.sh --list                # show available agent modules
 bash scripts/selftest.sh --only=claude-code    # one agent (comma-separated for multiple)
 ```
 
-Or `/selftest` inside Claude Code. The legacy `scripts/selftest-claude-integration.sh` still works but is deprecated — it forwards to `selftest.sh --only=claude-code`. Non-destructive (one write/delete cycle in the Claude memory-redirect end-to-end test). Locale-aware (`$LANG` or `AGENTBRAIN_LOCALE`). To add a new agent module, see `scripts/selftest/README.md`.
+It is a script, not a slash command: ask your agent to run it. The legacy `scripts/selftest-claude-integration.sh` still works but is deprecated — it forwards to `selftest.sh --only=claude-code`. Non-destructive (one write/delete cycle in the Claude memory-redirect end-to-end test). Locale-aware (`$LANG` or `AGENTBRAIN_LOCALE`). To add a new agent module, see `scripts/selftest/README.md`.
 
 ## Locale
 

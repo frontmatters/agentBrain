@@ -13,7 +13,7 @@ Public Pi config contains generic setup helpers only.
 
 - `scripts/installer/bootstrap/macos.sh` — generic macOS bootstrap
 - `agents.md` — Pi-specific entry point that points back to canonical `system/rules.md`
-- `bin/pi` — optional wrapper that prompts for Pi self-update and auto-updates after a timeout
+- `bin/pi` — optional wrapper that reports newer Pi versions and points to safe side-by-side updates
 - docs that explain where private config belongs
 - templates with placeholder values only
 
@@ -40,9 +40,10 @@ Put `~/.pi/agent/bin` before Bun/npm paths in `PATH`. The wrapper:
 
 - skips checks for `pi update`, `--offline`, print/json/rpc modes, and non-interactive shells
 - checks npm for a newer Pi version
-- asks whether to update
-- defaults to update after `PI_AUTO_UPDATE_TIMEOUT` seconds (default: 60)
+- prints the safe `brain tool-update pi stage/check/switch` commands when an update exists; it never updates Pi while a session is running
 - can be disabled with `PI_AUTO_UPDATE=0`
+- finds the real `pi` on `PATH` but skips itself under any spelling (symlinks resolved) and cmux's per-surface shims (`*/cmux-cli-shims/*`); those forward back to `PATH` lookup and used to cause an endless exec loop
+- refuses re-entry: it exports `AGENTBRAIN_PI_WRAPPER_PID=$$`, and finding its own PID there on entry means an unknown launcher sent it back to itself in the same process, so it stops with exit 126 instead of looping. A nested `pi` started from a running Pi is a new process and passes. Override the lookup with `PI_REAL_BIN=/path/to/pi`
 
 ## Custom models (models.json)
 
@@ -76,23 +77,7 @@ Verify the gzip JSON helper:
 node --test ~/.pi/agent/skills/pi-postinstall-patch/tests/gzip-json.test.mjs
 ```
 
-Opt in to automatic patching after the Pi wrapper runs `pi update pi`:
-
-```bash
-cat > ~/.pi/agent/pi-postinstall-patch.json <<'JSON'
-{
-  "postInstall": true
-}
-JSON
-```
-
-Or for one command only:
-
-```bash
-PI_POSTINSTALL_PATCH=1 pi update pi
-```
-
-This mechanism is public-safe because it stores only generic patch logic. Local opt-in state stays in `~/.pi/agent/pi-postinstall-patch.json`.
+The wrapper no longer performs automatic Pi upgrades or post-install patching. After `brain tool-update pi finish`, run the patch script manually if needed. This mechanism is public-safe because it stores only generic patch logic.
 
 ## Secrets-helper
 

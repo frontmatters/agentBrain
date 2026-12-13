@@ -16,7 +16,8 @@
 #   Health check
 #   Pi configuration (optional, when Pi is installed)
 #   Validation (doctor)
-#   Daily self-improving loop (optional, macOS)
+#   Daily self-improving loop (optional; launchd on macOS, a systemd --user timer
+#     on Linux/WSL, the Windows Task Scheduler on WSL without systemd)
 #   Default add-ons
 #   Optional add-ons (none ticked; each brings its own tools)
 #   Developer tools by intent (optional)
@@ -46,8 +47,9 @@ agentBrain setup — install agent connectors for this brain (idempotent).
 
 Usage:
   ./setup.sh                 Install/refresh connectors for every detected AI tool.
-  ./setup.sh --yes           Non-interactive (auto-confirm ALL prompts, including the
-                             sudo apt-get dependency install on Linux; for CI/agents).
+  ./setup.sh --yes           Non-interactive (every prompt takes its own default; for
+                             CI/agents). Nothing runs with sudo: a missing package is
+                             named with its install command instead.
   ./setup.sh --home=PATH     Install base for tool configs (default: $HOME). Advanced —
                              for sandbox/CI/alternate profiles; the agent CLIs read fixed
                              $HOME paths, so a non-$HOME base only suits those cases.
@@ -237,7 +239,7 @@ else
 fi
 
 # The dir we just linked `brain` into must be on the INTERACTIVE shell's PATH too
-# (~/.local/bin is not in macOS' default PATH; uv's rc line used to mask this).
+# (~/.local/bin is not in macOS' default PATH; another tool's rc line may add it, or not).
 # Idempotent, shell-aware — same pattern as the bun/brew persists.
 #
 # Only for real installs. A sandbox (AGENTBRAIN_HOME != $HOME) keeps the user's
@@ -271,21 +273,26 @@ echo ""
 
 # ── Precondition: dependencies check ────────────────────
 
-MISSING_DEPS=false
-
 # Preflight: presence + minimal version of everything ab and its advanced addons
 # need (OS-gated). Skips what is already fine; gates on the bootstrap trio
 # (Xcode CLT / git / python3) and guides the user instead of tripping a GUI prompt
 # mid-run. Node/bun/brew are reported but not gated — setup installs those.
 bash "${SCRIPTS}/checks/check-prerequisites.sh" || exit 1
 
-# Recommended tools (nvm/Node, bun, uv) — the preflight above only REPORTS them.
+# Recommended tools (nvm/Node, bun) — the preflight above only REPORTS them.
 # Offer the platform-aware installer here so a Linux/WSL install is not left
 # with hints pointing at a script that never ran (the platform bootstraps run
-# it earlier, so this stays silent there). One consent, then unattended.
+# it earlier, so this stays silent there). One consent, then unattended: the
+# question shows the exact installers that consent starts (--plan). --yes
+# installs them too (no sudo involved); Homebrew and sudo packages never are.
 if ! command -v node &>/dev/null || ! command -v bun &>/dev/null; then
-	if confirm "Install the recommended core tools now? (details per tool below)" "Later: bash scripts/tools/install-prerequisites.sh" Y; then
-		AGENTBRAIN_ASSUME_YES=1 AGENTBRAIN_INSTALL_NVM=1 bash "${SCRIPTS}/tools/install-prerequisites.sh" || \
+	_prq_plan="$(bash "${SCRIPTS}/tools/install-prerequisites.sh" --plan 2>/dev/null || true)"
+	if [ -n "$_prq_plan" ]; then
+		echo "Recommended core tools are missing. Installing them runs:"
+		printf '%s\n' "$_prq_plan" | sed 's/^/    /'
+	fi
+	if confirm "Install the recommended core tools now?" "Later: bash scripts/tools/install-prerequisites.sh" Y; then
+		AGENTBRAIN_ASSUME_YES=1 bash "${SCRIPTS}/tools/install-prerequisites.sh" || \
 			echo -e "${YELLOW}!${NC} Recommended-tools install had issues. Later: bash scripts/tools/install-prerequisites.sh"
 		# Loads tools installed seconds ago (rc edits are not sourced here).
 		# shellcheck disable=SC1091
@@ -295,39 +302,19 @@ if ! command -v node &>/dev/null || ! command -v bun &>/dev/null; then
 	fi
 fi
 
-if ! command -v git &>/dev/null; then
-	echo -e "${YELLOW}Missing${NC}  git (required)"
-	MISSING_DEPS=true
-fi
-
-if ! command -v python3 &>/dev/null; then
-	echo -e "${YELLOW}Missing${NC}  python3 (required for UUID5 generation)"
-	MISSING_DEPS=true
-fi
-
-# jq is needed by addons.sh, the addon registry and the event-bus.
-# check-prerequisites.sh only reports it, so setup offers the install here, next to git and python3.
+# git and python3 are gated by check-prerequisites.sh above; jq is the one
+# dependency setup itself offers. addons.sh, the add-on registry and the
+# event-bus need it. offer_install asks once and names the exact command (a
+# sudo package install only runs after that yes, never under --yes); without
+# jq setup goes on and says what stays unavailable until it is there.
 if ! command -v jq &>/dev/null; then
-	echo -e "${YELLOW}Missing${NC}  jq (required by addons, the addon registry and the event-bus)"
-	MISSING_DEPS=true
-fi
-
-if [ "$MISSING_DEPS" = true ]; then
-	if command -v brew &>/dev/null && confirm "Install missing dependencies via Homebrew?"; then
-		command -v git &>/dev/null || brew install git
-		command -v python3 &>/dev/null || brew install python3
-		command -v jq &>/dev/null || brew install jq
-	elif command -v apt-get &>/dev/null && confirm "Install missing dependencies via apt?"; then
-		sudo apt-get update -qq
-		command -v git &>/dev/null || sudo apt-get install -y git
-		command -v python3 &>/dev/null || sudo apt-get install -y python3
-		command -v jq &>/dev/null || sudo apt-get install -y jq
-		# bun's installer unpacks a .zip and fails without unzip ("error: unzip
-		# is required to install bun"). macOS ships unzip by default, Ubuntu-WSL does not.
-		command -v unzip &>/dev/null || sudo apt-get install -y unzip
-	else
-		echo "Please install git, python3 and jq, then re-run setup."
-		exit 1
+	echo -e "${YELLOW}Missing${NC}  jq (needed by add-ons, the add-on registry and the event-bus)"
+	# Under a platform bootstrap the tool step has already offered jq; asking again
+	# repeats a question the user just answered.
+	if [ "${AGENTBRAIN_BOOTSTRAP:-0}" != 1 ] && declare -f offer_install >/dev/null 2>&1; then offer_install jq || true; fi
+	if ! command -v jq &>/dev/null; then
+		echo -e "${YELLOW}!${NC} Continuing without jq: add-ons cannot be installed or enabled until it is there."
+		echo "  Install jq, then re-run: bash scripts/setup.sh"
 	fi
 fi
 
@@ -399,7 +386,7 @@ fi
 
 # No separate local-AI step: ollama comes with the add-on that needs it
 # (runtime_requires, offered when you enable it) or with the devtools intent
-# local-ai. Offering it here as well asked the same question twice.
+# local-ai. Offering it here as well would ask the same question twice.
 
 log "Git hooks"
 bash "${SETUP_DIR}/setup-git-hooks.sh"
@@ -410,7 +397,8 @@ log "Git identity"
 # fail — /onboard's identity step then confirms/refines it.
 if [ -z "$(git config user.name 2>/dev/null)" ] || [ -z "$(git config user.email 2>/dev/null)" ]; then
 	echo -e "${YELLOW}No git identity configured${NC} — commits (vault autosync, spaces) need user.name + user.email."
-	if [ ! -t 0 ]; then
+	# Unattended (--yes) has a terminal under wsl.exe, but nobody to type a name into it.
+	if [ ! -t 0 ] || [ "$ASSUME_YES" = true ]; then
 		echo "  Skipped (non-interactive). Set later: git config --global user.name / user.email — /onboard will also offer this."
 	else
 		ab_prompt_text --required "Your name for commits"; _gid_name="$REPLY"
@@ -434,15 +422,22 @@ bash "${SETUP_DIR}/setup-validation.sh"
 # configure-pi installs/updates Pi, links extension skills, generates the
 # extension tsconfig and validates. Its macOS-only pieces (keychain,
 # secrets-helper) self-guard on other platforms.
+# Pi is asked about in one place: the agent CLI menu above. An installed Pi is
+# configured without a question (wiring, like the other agents); a Pi that is
+# not installed was declined there and is not offered again. Unattended (--yes)
+# keeps installing it, which is what AGENTBRAIN_SKIP_PI=1 opts out of.
+# Tools the menu installed seconds ago are not on this shell's PATH yet.
+# shellcheck disable=SC1091
+[ -f "${SCRIPTS}/lib/_toolpaths.sh" ] && source "${SCRIPTS}/lib/_toolpaths.sh"
 if [ "${AGENTBRAIN_SKIP_PI:-}" = 1 ]; then
 	echo "  Skipped by AGENTBRAIN_SKIP_PI=1. Later: bash scripts/configure-pi.sh"
-elif confirm "Configure Pi now? (install/update, skills, extensions config)" "Later: bash scripts/configure-pi.sh" Y; then
+elif [ "$ASSUME_YES" != true ] && ! command -v pi >/dev/null 2>&1; then
+	echo "  Pi is not installed (offered in the agent CLI menu). Later: bash scripts/configure-pi.sh"
+else
 	if ! bash "${SCRIPTS}/configure-pi.sh"; then
 		echo -e "${YELLOW}!${NC} Pi configuration failed. Fix it with: bash scripts/configure-pi.sh" >&2
 		exit 1
 	fi
-else
-	echo "  Skipped. Later: bash scripts/configure-pi.sh"
 fi
 
 # ── Validation (owned here, like Pi configuration) ──
@@ -452,7 +447,7 @@ if [ "${AGENTBRAIN_SKIP_DOCTOR:-}" = 1 ]; then
 	echo "  Skipped by AGENTBRAIN_SKIP_DOCTOR=1. Run doctor separately after setup."
 else
 	# --user: setup validates this install. A release carries no framework
-	# tests (P9), so the full doctor cannot run on one; on a source checkout
+	# tests, so the full doctor cannot run on one; on a source checkout
 	# run it separately with `brain doctor --dev`.
 	AGENTBRAIN_SETUP_PHASE=1 bash "${SCRIPTS}/doctor.sh" --user --summary
 fi
@@ -462,25 +457,34 @@ fi
 echo ""
 echo "Setup complete."
 
-# ── Optional: daily self-improving loop (macOS only) ─────────────────────────
+# ── Optional: daily self-improving loop ──────────────────────────────────────
 # The loop runs loop-tick.sh once a day: captures findings, renders the triage
 # backlog, and refreshes startup-context so every session starts fresh.
-# Opt-in: the plist is never installed silently — the user must choose.
-if [ "$(uname)" = "Darwin" ] && [ "${AGENTBRAIN_HOME}" = "$HOME" ]; then
-	LOOP_PLIST="${HOME}/Library/LaunchAgents/dev.agentbrain.loop.plist"
-	if [ ! -f "$LOOP_PLIST" ]; then
+# Opt-in: the job is never installed silently — the user must choose. A launchd
+# job on macOS, a systemd --user timer on Linux/WSL, a Windows scheduled task on
+# WSL without systemd; --status says which state we are in (0 installed, 1 not,
+# 3 no usable scheduler, e.g. WSL with neither systemd nor the Task Scheduler).
+if [ "${AGENTBRAIN_HOME}" = "$HOME" ]; then
+	_loop_rc=0; bash "${SETUP_DIR}/setup-launchd-loop.sh" --status >/dev/null 2>&1 || _loop_rc=$?
+	if [ "$_loop_rc" = 1 ]; then
 		echo ""
 		echo -e "${BLUE}Self-improving loop${NC} — runs loop-tick.sh once daily (captures findings,"
-		echo "  renders triage backlog, refreshes startup-context). macOS launchd job."
+		echo "  renders triage backlog, refreshes startup-context). A background job (launchd / systemd --user)."
 		if confirm "Enable the daily self-improving loop?" "Install later: bash scripts/setup/setup-launchd-loop.sh" N; then
 			if bash "${SETUP_DIR}/setup-launchd-loop.sh"; then
-				echo -e "${GREEN}✓${NC} Daily loop enabled (dev.agentbrain.loop)."
+				echo -e "${GREEN}✓${NC} Daily loop enabled."
 			else
 				echo -e "${YELLOW}!${NC} Loop install had issues. Run manually: bash scripts/setup/setup-launchd-loop.sh"
 			fi
 		else
 			echo "  Skipped. Enable later: bash scripts/setup/setup-launchd-loop.sh"
 		fi
+	elif [ "$_loop_rc" = 3 ]; then
+		# Say why the loop is not offered (WSL: how to turn systemd on), then move on.
+		# Only the explanation: running the installer here would schedule the job.
+		echo ""
+		( . "${SETUP_DIR}/../lib/systemd-user.sh" && sdu_unavailable_message "the daily loop" ) 2>&1 | sed 's/^/  /' || true
+		echo "  Daily loop not offered. Later: bash scripts/setup/setup-launchd-loop.sh"
 	fi
 fi
 
@@ -497,8 +501,9 @@ fi
 # The registry add-ons a fresh install does not carry, none ticked. Picking one
 # installs it, asks its privacy question and offers the tools it declares
 # (runtime_requires); nothing is installed for an add-on nobody picked.
-log "Optional add-ons"
-if [ -x "${SETUP_DIR}/setup-optional-addons.sh" ]; then
+# Skipped under the installer, which makes the same offer in its own flow.
+if [ "${AGENTBRAIN_INSTALLER:-0}" != "1" ] && [ -x "${SETUP_DIR}/setup-optional-addons.sh" ]; then
+	log "Optional add-ons"
 	bash "${SETUP_DIR}/setup-optional-addons.sh" || \
 		echo -e "${YELLOW}!${NC} Optional add-ons step had issues. Later: brain addons"
 fi
@@ -525,21 +530,28 @@ if [ "${AGENTBRAIN_INSTALLER:-0}" != "1" ] && [ -x "${SETUP_DIR}/setup-devtools.
 	fi
 fi
 
-log "Personalize (optional)"
 # Core onboarding WITHOUT an AI model: the fixed-choice intake as terminal menus
 # (scripts/onboard-wizard.sh). Deliberately the CLOSING step — after Pi config
 # and the loop, so no technical output ever interrupts the human questions.
+# Under the installer it is the installer's last question instead (its add-on
+# and devtools offers come after this script), so it is not asked here.
 # Optional — /onboard inside an agent later deepens via its skip-if-done contract.
-if bash "${SCRIPTS}/checks/check-onboarding.sh" >/dev/null 2>&1; then
-	echo "Already personalized — /onboard can refine anytime."
-elif [ -t 0 ] || { [ -e /dev/tty ] && ( : < /dev/tty ) 2>/dev/null; }; then
-	if confirm "Personalize your brain now? (2 minutes, no AI needed)" "Run later: brain onboard — or /onboard inside your agent." Y; then
-		bash "${SCRIPTS}/onboard-wizard.sh" || echo "  Wizard skipped/failed — /onboard inside your agent covers the same ground."
+if [ "${AGENTBRAIN_INSTALLER:-0}" != "1" ]; then
+	log "Personalize (optional)"
+	if bash "${SCRIPTS}/checks/check-onboarding.sh" >/dev/null 2>&1; then
+		echo "Already personalized — /onboard can refine anytime."
+	elif [ "$ASSUME_YES" = true ]; then
+		# confirm says yes under --yes, and the wizard would then wait at a terminal nobody is at.
+		echo "Unattended (--yes) — skipped. Later: brain onboard — or /onboard inside your agent."
+	elif [ -t 0 ] || { [ -e /dev/tty ] && ( : < /dev/tty ) 2>/dev/null; }; then
+		if confirm "Personalize your brain now? (2 minutes, no AI needed)" "Run later: brain onboard — or /onboard inside your agent." Y; then
+			bash "${SCRIPTS}/onboard-wizard.sh" || echo "  Wizard skipped/failed — /onboard inside your agent covers the same ground."
+		else
+			echo "  Skipped. Later: brain onboard — or /onboard inside your agent."
+		fi
 	else
-		echo "  Skipped. Later: brain onboard — or /onboard inside your agent."
+		echo "Non-interactive — skipped. Later: brain onboard — or /onboard inside your agent."
 	fi
-else
-	echo "Non-interactive — skipped. Later: brain onboard — or /onboard inside your agent."
 fi
 
 # Next steps
@@ -559,19 +571,40 @@ fi
 echo "  brain --help              the full CLI (update, channel, addons, ...)"
 # Surface onboarding completeness: make "installed but not
 # personalized" visible, instead of a hint that is easy to ignore.
-if ! bash "${SCRIPTS}/checks/check-onboarding.sh" >/dev/null 2>&1; then
+if [ "${AGENTBRAIN_INSTALLER:-0}" != "1" ] && ! bash "${SCRIPTS}/checks/check-onboarding.sh" >/dev/null 2>&1; then
 	echo ""
 	echo -e "${YELLOW}⚠ Installed, but your brain is not personalized yet.${NC}"
 	echo "  Run /onboard inside your agent — or 'bash scripts/checks/check-onboarding.sh' to see what's missing."
 fi
 # The brain IS a ready-made Obsidian vault — offer the human viewer here.
 if [ "${AGENTBRAIN_HOME}" = "$HOME" ]; then
-	if declare -f platform_has >/dev/null 2>&1 && platform_has obsidian; then
+	if [ -n "${WSL_DISTRO_NAME:-}" ] && declare -f platform_has >/dev/null 2>&1; then
+		# WSL: Obsidian lives on the Windows side and reaches the vault through
+		# the WSL share. platform_has sees a Windows install (lib/windows.sh);
+		# offer_install uses winget.exe when it is reachable.
+		# shellcheck source=scripts/lib/windows.sh
+		. "${SCRIPTS}/lib/windows.sh"
+		_win_vault="$(win_to_windows "${VAULT}" || true)"
+		if [ -z "$_win_vault" ]; then
+			_win_vault="$(printf '\\\\wsl$\\%s%s' "${WSL_DISTRO_NAME}" "$(printf '%s' "${VAULT}" | tr '/' "\\\\")")"
+		fi
+		platform_has obsidian || offer_install obsidian || true
+		if ! platform_has obsidian; then
+			echo "  Obsidian: install it on the Windows side (winget install Obsidian.Obsidian),"
+			echo "  then open the vault via ${_win_vault}"
+		elif [ "$ASSUME_YES" != true ] && confirm "Open the vault in Obsidian now?" "Later: Obsidian > Open folder as vault > ${_win_vault}" Y; then
+			_ob_rc=0; win_obsidian_open "${VAULT}" || _ob_rc=$?
+			case "$_ob_rc" in
+				0) echo "  Obsidian opened the vault: ${_win_vault}" ;;
+				3) echo "  Obsidian does not know this vault yet. In its vault list choose"
+				   echo "  'Open folder as vault' and paste: ${_win_vault}" ;;
+				*) echo "  Could not reach Obsidian from WSL. Open folder as vault: ${_win_vault}" ;;
+			esac
+		else
+			echo "  Obsidian (graph + search): open folder as vault ${_win_vault}"
+		fi
+	elif declare -f platform_has >/dev/null 2>&1 && platform_has obsidian; then
 		echo "  Obsidian (graph + search): ${VAULT}"
-	elif [ -n "${WSL_DISTRO_NAME:-}" ]; then
-		echo "  Obsidian: install it on the Windows side (winget install Obsidian.Obsidian),"
-		_wsl_vault="$(printf '%s' "${VAULT}" | tr '/' "\\\\")"
-		printf '  then open the vault via \\\\wsl$\\%s%s\n' "${WSL_DISTRO_NAME}" "${_wsl_vault}"
 	elif declare -f offer_install >/dev/null 2>&1; then
 		# Always visible: present -> keep/update/reinstall/skip; absent -> install offer.
 		offer_install obsidian || echo "  Obsidian (https://obsidian.md), then open: ${VAULT}"

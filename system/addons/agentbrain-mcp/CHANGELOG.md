@@ -14,6 +14,22 @@ and this addon adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Security
+- `brain_read` puts a data-not-instructions line above a note with `source: external` or `trust: unreviewed` (system/security-policy.md; OWASP LLM01, ASI06).
+- `brain_read` checks the MCP scope on the file it really opens. A path such as `local/learnings/../security/x`, `system/../vault/security/x` or a symlink in the vault reached the excluded security, biometric and addon-config notes; a symlink to a file outside the brain was read as well. Both are refused now, and a read over 1 MB is refused too.
+- `@modelcontextprotocol/sdk` 1.32.2, `proxy-addr` 2.0.8 (CVE-2026-90711, critical) and `fast-uri` 3.1.9 (CVE-2026-13676). The lockfile is re-resolved within the declared ranges, to releases at least seven days old.
+- Pin `cross-spawn` to 7.1.1 through `overrides` (it came in through `@modelcontextprotocol/sdk` at 7.0.6): CVE-2026-137199 (critical), CVE-2026-137197, CVE-2026-137198. Found by the Trivy step of `security.yml`.
+
+## [0.3.0] - 2026-10-16
+
+### Added
+
+- `brain_semantic_search` tool: meaning-based note search backed by the
+  `semantic-index` addon, which sends the query text to its embed host
+  (loopback, or an own host explicitly trusted in
+  `vault/config/trusted-endpoints.json`, never anywhere else); covers the
+  personal vault plus only the session's active space.
+
 ## [0.2.1] - 2026-09-06
 
 ### Fixed

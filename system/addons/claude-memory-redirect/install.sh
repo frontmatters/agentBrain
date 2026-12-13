@@ -19,10 +19,13 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BRAIN_ROOT="$(cd "$HERE/../../.." && pwd)"
+BRAIN_ROOT="${AGENTBRAIN_DIR:-$(cd "$HERE/../../.." && pwd)}"
+
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$BRAIN_ROOT/scripts/lib/agent-dirs.sh"
 LOCAL_CONFIG="$BRAIN_ROOT/vault/memories/claude-redirect-config.json"
 DEFAULT_CONFIG="$HERE/config.default.json"
-SETTINGS="$HOME/.claude/settings.json"
+SETTINGS="$(claude_settings_file)"
 
 source "$BRAIN_ROOT/scripts/lib/_strings.sh"
 
@@ -88,7 +91,7 @@ esac
 
 echo ""
 echo "── $(t install.cmr.section_claudemd) ──"
-if grep -q "Memory — alleen via agentBrain\|Memory — agentBrain only" "$HOME/.claude/CLAUDE.md" 2>/dev/null; then
+if grep -q "Memory — alleen via agentBrain\|Memory — agentBrain only" "$(claude_rules_file)" 2>/dev/null; then
 	echo "✓ $(t install.cmr.claudemd_present)"
 else
 	echo "⚠️  $(t install.cmr.claudemd_missing)"

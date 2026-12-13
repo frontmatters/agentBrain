@@ -11,23 +11,26 @@ Use tiers to keep agent context focused without changing the public/private boun
 
 ## Baseline
 
-The hot set is anchored to the installed pointer block (`scripts/agentbrain-pointer.sh`); `system/tools.md` and `system/lifecycle.md` are warm (on demand):
+The hot set is anchored to the installed pointer block (`scripts/agentbrain-pointer.sh`). Keep long memory files and reference indexes searchable rather than always loaded:
 
-| Tier               | Files                                                                                                                          | Approx size  |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| Hot public startup | `vault/learnings/patterns.md`, `vault/learnings/troubleshooting.md`, `system/rules.md`, `system/agent-config/shared.md` + the client config, `system/skills.md` | ~5k tokens |
+| Tier | Files | Size (rough chars/4) |
+| --- | --- | --- |
+| Hot startup | `system/rules.md`, `system/agent-config/shared.md` + client config, `vault/sessions/startup-context.md` | ~10k tokens |
+| Warm lookup | `vault/learnings/patterns.md`, `vault/learnings/troubleshooting.md`, `system/skills.md`, `system/architecture.md`, applicable preferences | Load relevant sections on demand |
 
 Skill procedures (`SKILL.md`), the operations index (`system/tools.md`), warm reference (`system/reference.md`), and this tier policy itself load on demand, not hot. Do not promote content to hot unless it is repeatedly needed across sessions.
 
 ## Hot context
 
-The canonical hot reading list is **`system/rules.md` Step 1** (identical to the installed pointer block) — this file does not restate it. In short: the compact public files above, plus `vault/sessions/startup-context.md` and preference scopes when present. Hot context should be compact, stable, and broadly useful.
+The canonical hot reading list is **`system/rules.md` Step 1** (identical to the installed pointer block). Hot context should be stable and broadly useful; search the warm files before relevant decisions.
 
 ## Warm context
 
 Load on demand when relevant:
 
-- `vault/preferences/{organization,team,personal}/`
+- Applicable notes in `vault/preferences/{organization,team,personal}/` (check `When`/`Wanneer` first)
+- `vault/learnings/patterns.md` and `vault/learnings/troubleshooting.md` (search for matching sections)
+- `system/skills.md` and `system/architecture.md` (task-specific reference)
 - `vault/projects/<name>/index.md` and optional project files
 - `vault/learnings/`
 - `vault/integrations/` and `vault/security/` before credential-sensitive work

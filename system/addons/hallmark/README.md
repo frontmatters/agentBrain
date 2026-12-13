@@ -21,22 +21,19 @@ then wires it into every agent.
 - **Privacy**: local — pure markdown instructions, no network calls, no
   executable code (verified: no non-`.md` files, no `curl`/`fetch`/`exec`/
   `child_process`/`eval` patterns anywhere in the skill tree).
-- **Relation to existing skills** (cross-referenced both ways via each
-  skill's `related:` frontmatter):
+- **Relation to other skills** (`technique-transplant` lists Hallmark in its
+  `related:` frontmatter):
   - your own design-system skill, if the vault has one: that is the token/
     component reference; use Hallmark for a greenfield brief not tied to it.
-  - `uxray` — the 12-axis, evidence-captured audit; Hallmark's own
-    `audit <target>` verb is a lighter, no-setup punch-list alternative
-    scored against its 57 slop-test gates (no screenshots, no score history).
-  - `design-loop` — autonomous HTML/CSS variant iteration; Hallmark's
-    20-theme catalog + custom-OKLCH branch can seed or stand in for the
-    per-iteration variant it critiques.
+  - a design-iteration skill of your own, if you have one (generate,
+    critique, refine HTML/CSS variants): Hallmark's 20-theme catalog +
+    custom-OKLCH branch can seed or stand in for the per-iteration variant.
   - `technique-transplant` — harvests a reference site's composition/motion
     grammar; Hallmark's `study <screenshot|URL>` verb does the adjacent job
     of DNA extraction (macrostructure, type-pairing, colour anchor) and can
     emit a portable `design.md`.
-  - `brand-guidelines-maker` — builds a persistent, named brand kit; hand
-    that kit to Hallmark's custom-theme branch as grounding context so
+  - a brand kit of your own (a persistent, named set of brand guidelines):
+    hand it to Hallmark's custom-theme branch as grounding context so
     repeated builds stay on-brand across sessions.
 
 ## Upstream & license
@@ -51,8 +48,9 @@ then wires it into every agent.
   upstream README) installs into `~/.claude/skills/hallmark/`,
   `.cursor/rules/hallmark.mdc`, or `~/.codex/skills/hallmark/` respectively.
 - **Pi**: vendor a copy into `vault/skills/hallmark/` (see Update below);
-  `scripts/setup/setup-skills.sh` links it to `~/.pi/agent/skills/hallmark`, so no
-  separate `npx` install is needed.
+  `scripts/configure-pi.sh` links every `vault/skills/` skill into Pi's skills
+  dir (`~/.pi/agent/skills/hallmark`), and `scripts/setup/setup-skills.sh` does the
+  same for Claude Code and Copilot, so no separate `npx` install is needed.
 
 ## Update
 
@@ -65,8 +63,8 @@ rsync -a --delete /tmp/hallmark-update/skills/hallmark/ ~/agentBrain/vault/skill
 ```
 
 Re-run the security spot-check (no non-`.md` files, no exec/network patterns)
-before trusting the refreshed copy, then bump `version:` in `manifest.md` to
-match upstream `package.json`.
+before trusting the refreshed copy, then bump `version:` in `manifest.md` (it
+versions this wrapper, not upstream) and add a changelog entry.
 
 ## Uninstall
 

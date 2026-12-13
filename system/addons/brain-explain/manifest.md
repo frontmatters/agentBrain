@@ -1,7 +1,7 @@
 ---
 id: brain-explain
 name: brain-explain
-version: 0.1.2
+version: 0.1.3
 author: frontmatters
 kind: framework
 install: bash system/addons/brain-explain/install.sh

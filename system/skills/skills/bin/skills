@@ -46,19 +46,35 @@ fm_field() {
 # Extract a subfield of the nested `deprecated:` block from a SKILL.md.
 dep_sub() { awk -v k="$2" '/^---[[:space:]]*$/{fm++;next} fm==1&&/^deprecated:[[:space:]]*$/{s=1;next} fm==1&&s&&/^[^[:space:]]/{s=0} fm==1&&s&&$0 ~ "^[[:space:]]+"k":"{sub("^[[:space:]]+"k":[[:space:]]*","");sub(/[[:space:]]*#.*$/,"");gsub(/"/,"");print;exit}' "$1"; }
 
+# True when the FIRST frontmatter block has a top-level `<key>:` block, so a
+# YAML example in the body (a code fence in the docs) never counts.
+fm_block() { awk -v k="$2" '/^---[[:space:]]*$/{fm++; if(fm>1)exit; next} fm==1&&$0~"^"k":[[:space:]]*$"{f=1;exit} END{exit !f}' "$1"; }
+
+# Count the `uses:` entries of the nested `experimental:` block (the start of
+# the lifecycle, as `deprecated:` is its end). Accepts a block list
+# (`  - id` lines) or a flow list (`uses: [a, b]`, `uses: []`).
+exp_uses() { awk '/^---[[:space:]]*$/{fm++;next} fm!=1{next} /^experimental:[[:space:]]*$/{s=1;next} s&&/^[^[:space:]]/{s=0;u=0} s&&/^[[:space:]]+uses:/{l=$0;sub(/^[[:space:]]+uses:[[:space:]]*/,"",l);sub(/[[:space:]]*#.*$/,"",l);if(l~/^\[/){gsub(/[][[:space:]]/,"",l);m=split(l,a,",");for(i=1;i<=m;i++)if(a[i]!="")n++;u=0}else u=1;next} s&&u&&/^[[:space:]]+-[[:space:]]*[^[:space:]]/{n++;next} s&&u&&/^[[:space:]]+[A-Za-z_]+:/{u=0} END{print n+0}' "$1"; }
+
 # One catalogue record per skill, tab-separated:
-#   name  source  state  kind  deprecated  replaced_by  description
+#   name  source  state  kind  deprecated  replaced_by  experimental  uses  description
 # source: system | local | addon.  state: installed (system/local), enabled |
 # available (add-on, from the addons.sh state file).  kind: the add-on
 # manifest's kind (framework | adapter | vendored), "-" otherwise.
+# experimental: 1 when the SKILL.md (or, for an add-on, its manifest.md) carries
+# an `experimental:` block; uses: the number of recorded applications.
 # Everything is read from the files; there is no list to keep by hand.
-emit_record() {  # <name> <source> <state> <kind> <SKILL.md>
-	local dep=0 repl="" desc
+emit_record() {  # <name> <source> <state> <kind> <SKILL.md> [manifest.md]
+	local dep=0 repl="" exp=0 uses=0 ef="" desc
 	if grep -qE "^deprecated:[[:space:]]*$" "$5"; then
 		dep=1; repl="$(dep_sub "$5" replaced_by)"
 	fi
+	# An add-on may carry its experimental block in the manifest (addons.sh new
+	# scaffolds it there when the add-on has no SKILL.md yet).
+	if fm_block "$5" experimental; then ef="$5"
+	elif [ -n "${6:-}" ] && fm_block "$6" experimental; then ef="$6"; fi
+	if [ -n "$ef" ]; then exp=1; uses="$(exp_uses "$ef")"; fi
 	desc="$(fm_field "$5" description | tr '\t' ' ')"
-	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$dep" "${repl:--}" "$desc"
+	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$dep" "${repl:--}" "$exp" "$uses" "$desc"
 }
 
 records_tree() {  # <root> <source>
@@ -83,7 +99,7 @@ records_addons() {
 		seen="$seen$id "
 		kind="$(fm_field "${d}manifest.md" kind)"
 		if [ -f "$STATE/$id/enabled" ]; then state=enabled; else state=available; fi
-		emit_record "$id" addon "$state" "${kind:--}" "${d}SKILL.md"
+		emit_record "$id" addon "$state" "${kind:--}" "${d}SKILL.md" "${d}manifest.md"
 	done
 }
 
@@ -109,8 +125,9 @@ list_human() {
 		printf '%s\n' "$recs" | awk -F'\t' -v s="$src" '
 			$2 != s { next }
 			{
-				d = substr($7, 1, 72)
+				d = substr($9, 1, 72)
 				if ($5 == 1) d = d "  [deprecated" ($6 != "-" ? " → /" $6 : "") "]"
+				if ($7 == 1) d = d "  [experimental, " $8 " use" ($8 == 1 ? "" : "s") "]"
 				printf "  /%-26s %-7s %-10s %-10s %s\n", $1, $2, $3, $4, d
 			}'
 	done
@@ -122,8 +139,10 @@ list_human() {
 
 # The same records as JSON, for tools. Stable shape (schema 1):
 #   {"schema": 1, "skills": [{"name", "source", "state", "kind", "description",
-#    "deprecated", "replaced_by"}]}
-# kind and replaced_by are null when they do not apply; deprecated is a boolean.
+#    "deprecated", "replaced_by", "experimental", "experimental_uses"}]}
+# kind and replaced_by are null when they do not apply; deprecated and
+# experimental are booleans; experimental_uses is an integer (0 when the skill
+# is not experimental). Keys are only ever added within schema 1.
 list_json() {
 	command -v python3 >/dev/null 2>&1 || die "list --json needs python3"
 	printf '%s\n' "$1" | python3 -c '
@@ -132,7 +151,7 @@ skills = []
 for line in sys.stdin.read().splitlines():
     if not line:
         continue
-    name, source, state, kind, dep, repl, desc = (line.split("\t") + [""] * 7)[:7]
+    name, source, state, kind, dep, repl, exp, uses, desc = (line.split("\t") + [""] * 9)[:9]
     skills.append({
         "name": name,
         "source": source,
@@ -141,6 +160,8 @@ for line in sys.stdin.read().splitlines():
         "description": desc,
         "deprecated": dep == "1",
         "replaced_by": None if repl in ("", "-") else repl,
+        "experimental": exp == "1",
+        "experimental_uses": int(uses) if exp == "1" and uses.isdigit() else 0,
     })
 print(json.dumps({"schema": 1, "skills": skills}, indent=2, ensure_ascii=False))
 '

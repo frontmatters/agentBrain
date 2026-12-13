@@ -5,6 +5,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/agentbrain-pointer.sh
 source "$ROOT/scripts/agentbrain-pointer.sh"
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$ROOT/scripts/lib/agent-dirs.sh"
 BASE="${AGENTBRAIN_HOME:-$HOME}"
 BRAIN="${BRAIN_ALIAS:-$BASE/agentBrain}"
 # A light that can turn red: any installed pointer that is not current, or that
@@ -37,7 +39,7 @@ PY
   problems=$((problems + 1))
  fi
 }
-check 'Claude Code' claude-code "$BASE/.claude/CLAUDE.md" claude.md embed
+check 'Claude Code' claude-code "$(claude_rules_file)" claude.md embed
 check 'Gemini CLI' gemini-cli "$BASE/.gemini/GEMINI.md" gemini.md embed
 check 'Copilot CLI' copilot-cli "$BASE/.copilot/copilot-instructions.md" copilot-cli.md embed
 check 'Hermes' hermes "${HERMES_HOME:-$BASE/.hermes}/SOUL.md" hermes.md embed

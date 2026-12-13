@@ -7,6 +7,10 @@
 # Helper modules (imported by extensions, not extensions themselves)
 youtube-transcript-utils.ts
 
+# Deprecated: Pi ships a maintained z.ai provider (`zai/glm-5.4` and newer,
+# key in Pi's auth.json). This one hard-codes GLM 4.6 and older. Remove the line to keep it.
+glm.ts
+
 # Opt-in security addon: remove this line only when owner approves Pi installation.
 secret-guard.ts
 

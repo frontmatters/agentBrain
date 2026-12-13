@@ -18,6 +18,9 @@ th{font-weight:600}
 pre{margin:0 0 18px;padding:14px 16px;overflow-x:auto;border-radius:3px;line-height:1.5;
   background:color-mix(in oklch,var(--ink) 5%,transparent)}
 pre code{display:block;white-space:pre;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+/* A long path, URL or inline code may break on a phone; code blocks keep scrolling in their box. */
+article{overflow-wrap:break-word}
+:not(pre)>code{overflow-wrap:anywhere}
 blockquote{margin:18px 0;padding:6px 0 6px 16px;color:var(--soft)}
 
 /* ---- dark mode: auto (OS) + CSS-only flip toggle, no JS ----
@@ -31,8 +34,8 @@ html:has(#ex-mode:checked){color-scheme:dark}
 
 /* round toggle, top-right. Both icons monochrome (currentColor=--ink); the
    inactive one fades to transparent, so it crossfades on flip. Var fallback
-   chains keep it theme-agnostic (clean-flat --wash, oj --tint, whiteboard
-   --paper, editorial --wash). */
+   chains keep it theme-agnostic (clean-flat --wash, whiteboard --paper,
+   editorial --wash; --tint for pages rendered with an earlier theme). */
 .ex-mode{position:fixed;top:18px;right:18px;z-index:50}
 .ex-mode input{position:absolute;width:1px;height:1px;opacity:0;margin:0}
 .ex-mode label{display:grid;place-items:center;width:40px;height:40px;cursor:pointer;
@@ -44,3 +47,25 @@ html:has(#ex-mode:checked){color-scheme:dark}
 .ex-mode .sun{color:light-dark(var(--ink),transparent);transform:rotate(0)}
 .ex-mode .moon{color:light-dark(transparent,var(--ink));transform:rotate(0)}
 @media print{.ex-mode{display:none}}
+
+/* language switch (only on pages with language variants, see render.py
+   lang_switch): a segmented pill left of the light/dark toggle. Radios +
+   :has() pick the visible <article lang>; the per-language hide rules are
+   generated in the page because the languages vary per note. */
+.ex-lang{position:fixed;top:18px;right:66px;z-index:50;display:flex;height:40px;
+  border:1px solid var(--line,var(--rule,var(--edge,currentColor)));border-radius:999px;
+  background:var(--wash,var(--tint,var(--paper,transparent)));overflow:hidden}
+.ex-lang input{position:absolute;width:1px;height:1px;opacity:0;margin:0}
+.ex-lang label{display:grid;place-items:center;min-width:44px;padding:0 10px;cursor:pointer;
+  font:600 13px/1 system-ui,sans-serif;letter-spacing:.06em;color:var(--ink);opacity:.55;
+  transition:opacity .2s,background .2s}
+.ex-lang input:checked + label{opacity:1;background:color-mix(in oklch,var(--ink) 10%,transparent)}
+.ex-lang input:focus-visible + label{outline:2px solid var(--accent,currentColor);outline-offset:-2px}
+@media print{.ex-lang{display:none}}
+
+/* Screenshots and figures from `![alt](src)`: never wider than the column, caption muted. */
+figure { margin: 1.25em 0; }
+figure img { display: block; max-width: 100%; height: auto; border: 1px solid color-mix(in oklch, currentColor 15%, transparent); border-radius: 6px; }
+figcaption { font-size: 0.875em; opacity: 0.75; margin-top: 0.4em; }
+/* Long identifiers in table cells (LONG_CONFIG_KEY_NAME) may break, so a table never pushes a phone page sideways. */
+td, th { overflow-wrap: anywhere; }

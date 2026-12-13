@@ -35,9 +35,11 @@ while [ $# -gt 0 ]; do
 done
 
 command -v jq >/dev/null 2>&1 || { echo "session-digest: jq is required" >&2; exit 1; }
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)/lib/agent-dirs.sh"
 
-CLAUDE_DIR="${CLAUDE_PROJECTS_DIR:-$HOME/.claude/projects}"
-PI_DIR="${PI_SESSIONS_DIR:-$HOME/.pi/agent/sessions}"
+CLAUDE_DIR="${CLAUDE_PROJECTS_DIR:-$(claude_projects_dir)}"
+PI_DIR="${PI_SESSIONS_DIR:-$(pi_sessions_dir)}"
 
 ROWS="$(mktemp "${TMPDIR:-/tmp}/session-digest-XXXXXX")"
 trap 'rm -f "$ROWS"' EXIT

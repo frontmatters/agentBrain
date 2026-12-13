@@ -27,16 +27,17 @@ function assertNoSecret(...texts: string[]): void {
   }
 }
 
-// Relative path of the incognito flag inside the vault. CANONICAL DEFINITION lives in
-// system/addons/incognito/is-incognito.sh — keep these two in sync if the path ever moves.
+// The incognito flag as a brain-relative id: local/ names the vault, so brainPath() opens
+// <vault>/sessions/.incognito, the file system/addons/incognito/is-incognito.sh tests
+// (its CANONICAL DEFINITION) — keep these two in sync if the path ever moves.
 // (Cross-language: bash and TS can't share a literal, so this is the deliberate second copy.)
 const INCOGNITO_FLAG = ["local", "sessions", ".incognito"] as const;
 
 // Incognito guard for the MCP write path. The PreToolUse hook only intercepts
 // Write/Edit/MultiEdit; brain_save_learning / brain_project_update reach the vault
-// through here instead, so the flag must be enforced at the write point too. Checked
-// against brainRoot() so it tracks the active vault (flips with `brain use dev|live`)
-// and resolves the same vault as the bash CLI (see brainRoot()'s AGENTBRAIN_HOME note).
+// through here instead, so the flag must be enforced at the write point too. Resolved
+// through vaultDir() so it tracks the active vault (flips with `brain use dev|live`)
+// and lands on the same file as the bash CLI (scripts/lib/vault.sh).
 function assertNotIncognito(): void {
   if (existsSync(brainPath(...INCOGNITO_FLAG))) {
     throw new Error("Refusing to write: agentBrain is in incognito mode (read-only this session). Turn it off with `/incognito off` to persist knowledge.");

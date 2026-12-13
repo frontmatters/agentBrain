@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """brain-explain renderer: markdown + shortcodes -> semantic HTML."""
-import html, re, sys, pathlib
+import base64, html, re, sys, pathlib
 
 SHORTCODES = {  # name -> (container_class, item_class or None)
     "layers": ("layers", "layer"),
@@ -48,11 +48,18 @@ ICONS = {
 _ICON_RE = re.compile("(" + "|".join(re.escape(k) for k in ICONS) + ")️?")
 
 
+_IMG_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
+_ITEM_RE = re.compile(r"(?:[-*]|\d+[.)])\s+")
+
+
 def inline(s):
     s = html.escape(s)
     s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
     s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
     s = re.sub(r"\[\[([^\]]+)\]\]", r'<a class="wikilink" href="#">\1</a>', s)
+    # Images before links: `![alt](src)` is a figure with the alt as its caption. Without this
+    # the link rule below turned it into "!" plus a link, and the screenshot never showed.
+    s = _IMG_RE.sub(r'<figure><img src="\2" alt="\1" loading="lazy"><figcaption>\1</figcaption></figure>', s)
     s = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a href="\2">\1</a>', s)
     # Emoji -> SVG last, so the <svg> markup isn't escaped or re-parsed.
     s = _ICON_RE.sub(lambda m: ICONS[m.group(1)], s)
@@ -96,17 +103,28 @@ def render_shortcode(name, body_lines, attrs=None):
     # A list item may wrap. Taking only the lines that start with "- " drops every
     # continuation line without a word, so a card silently renders half of what the
     # source says. Join wrapped lines onto the item they belong to instead.
-    items = []
+    # Any list marker starts an item: "- ", "* ", "1. " or "1) ", and so does a "### Title"
+    # line, whose following lines are the item's text. Only "- " counted before, so a
+    # numbered :::flow or a block of ### cards rendered an empty box without a word.
+    items = []  # [title or None, text]
     for l in body_lines:
         st = l.strip()
-        if st.startswith("- "):
-            items.append(re.sub(r"^- +", "", st).strip())
+        m = _ITEM_RE.match(st)
+        if st.startswith("### "):
+            items.append([st[4:].strip(), ""])
+        elif m:
+            items.append([None, st[m.end():].strip()])
         elif st and items:
-            items[-1] = (items[-1] + " " + st).strip()
+            items[-1][1] = (items[-1][1] + " " + st).strip()
+    if not items and any(l.strip() for l in body_lines):
+        # Text without a list: keep it as a structured block rather than drop it.
+        return f'<blockquote>{title_html}{_render_body(body_lines)}</blockquote>'
     cells = []
-    for it in items:
+    for heading, it in items:
         m = re.match(r"\*\*([^*]+)\*\*\s*[—-]\s*(.*)", it)
-        if m:
+        if heading is not None:
+            cells.append(f'<div class="{item}"><h3>{inline(heading)}</h3><p>{inline(it)}</p></div>')
+        elif m:
             cells.append(f'<div class="{item}"><h3>{inline(m.group(1))}</h3><p>{inline(m.group(2))}</p></div>')
         else:
             cells.append(f'<div class="{item}"><p>{inline(it)}</p></div>')
@@ -125,7 +143,11 @@ def _is_table_sep(line):
 # Deep-dive 5-question loop: a paragraph led by **What**/**Why**/**Where**/
 # **How**/**When** labels renders as a definition list, not a run-on block, so
 # each answer is legible on its own. Matches "**What.**" and "**What** —" forms.
-_LOOP_SPLIT = re.compile(r"\*\*(What|Why|Where|How|When)\.?\*\*\s*[—\-.:]?\s*")
+# The Dutch labels (Wat/Waarom/Waar/Hoe/Wanneer) render the same way, so a
+# Dutch language variant of a deep-dive keeps the layout. Waarom precedes Waar
+# in the alternation; the closing ** keeps either from matching the other.
+_LOOP_SPLIT = re.compile(
+    r"\*\*(What|Why|Where|How|When|Wat|Waarom|Waar|Hoe|Wanneer)\.?\*\*\s*[—\-.:]?\s*")
 
 def _slugify(text):
     t = re.sub(r"`([^`]+)`", r"\1", text)              # code
@@ -238,8 +260,11 @@ def parse_body(md):
                and not re.match(r"^\s*([-*]|\d+\.)\s+\S", lines[i])
                and not ("|" in lines[i] and i + 1 < len(lines) and _is_table_sep(lines[i + 1]))):
             para.append(lines[i]); i += 1
+        text = " ".join(p.strip() for p in para)
+        if _IMG_RE.fullmatch(text):  # an image on its own is a block figure, not a paragraph
+            out.append(inline(text)); continue
         cls = ' class="lead"' if not any("<p" in o or "<h2" in o for o in out) else ""
-        out.append(_para_html(" ".join(p.strip() for p in para), cls))
+        out.append(_para_html(text, cls))
     return "\n".join(out)
 
 
@@ -272,11 +297,65 @@ def resolve_lang(fm):
             return v
     return "en"
 
+# Language variants: index.md next to index.nl.md (same base name, a language
+# tag before .md) render into ONE page with a CSS-only language switch. Each
+# variant stays a normal note with its own frontmatter. A sibling only counts
+# when its frontmatter lang equals the tag in its name, so a stray index.old.md
+# never turns into a third "language".
+_VARIANT = re.compile(r"^(?P<base>.+?)\.(?P<tag>[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)\.md$")
+
+def variant_base(path):
+    m = _VARIANT.match(path.name)
+    return m.group("base") if m else path.stem
+
+def find_variants(src):
+    """The rendered note first, then its sibling language variants (by name)."""
+    base, found = variant_base(src), [src]
+    for p in sorted(src.parent.glob("*.md")):
+        if p == src or variant_base(p) != base: continue
+        m = _VARIANT.match(p.name)
+        tag = m.group("tag") if m else None
+        if tag is None:  # the plain <base>.md, when a variant itself is rendered
+            found.append(p); continue
+        if resolve_lang(read_frontmatter(p.read_text(encoding="utf-8"))).lower() == tag.lower():
+            found.append(p)
+    return found
+
+def _prefix_anchors(body, prefix):
+    # Heading ids and in-page links of a secondary language get a prefix, so
+    # #concepts (en) and #concepts (nl) cannot collide in one page. Code blocks
+    # are escaped (&quot;), so only real attributes match.
+    body = re.sub(r' id="', f' id="{prefix}-', body)
+    return re.sub(r'href="#', f'href="#{prefix}-', body)
+
+def lang_switch(langs):
+    """CSS-only language switch: one radio per language; :has() hides the other
+    articles. Same no-JS approach as the light/dark toggle."""
+    if len(langs) < 2: return "", ""
+    ids = [re.sub(r"[^a-z0-9-]", "", l.lower()) for l in langs]
+    radios = "".join(
+        f'<input type="radio" name="ex-lang" id="ex-lang-{i}"{" checked" if n == 0 else ""}>'
+        f'<label for="ex-lang-{i}" lang="{html.escape(l)}">{html.escape(l.split("-")[0].upper())}</label>'
+        for n, (l, i) in enumerate(zip(langs, ids)))
+    css = "".join(
+        f'html:has(#ex-lang-{i}:checked) article.explainer:not([lang="{html.escape(l)}"]){{display:none}}\n'
+        for l, i in zip(langs, ids))
+    return f'<nav class="ex-lang" aria-label="Language">{radios}</nav>\n', css
+
 def find_theme_css(root, theme):
     for base in ("vault/explainers/themes", "system/explainers/themes"):
         p = root / base / theme / "theme.css"
         if p.exists(): return p
     return None
+
+def inline_theme_fonts(css, theme_dir):
+    """A theme may reference its own woff2 files as url(fonts/<name>.woff2). They
+    go into the page as data URIs, so the page stays one file with no network."""
+    def data_uri(m):
+        f = theme_dir / "fonts" / m.group(1)
+        if not f.is_file(): return m.group(0)
+        return 'url(data:font/woff2;base64,' + base64.b64encode(f.read_bytes()).decode() + ')'
+    return re.sub(r'url\(["\']?fonts/([\w.-]+\.woff2)["\']?\)', data_uri, css)
 
 def main(argv):
     src = pathlib.Path(argv[0]); cli_theme = None; out = None
@@ -289,8 +368,20 @@ def main(argv):
     lang = resolve_lang(fm)
     norm = (root / "system/explainers/norm.css").read_text(encoding="utf-8")
     tcss = find_theme_css(root, theme)
-    theme_css = tcss.read_text(encoding="utf-8") if tcss else ""
-    body = parse_body(split_frontmatter(text))
+    theme_css = inline_theme_fonts(tcss.read_text(encoding="utf-8"), tcss.parent) if tcss else ""
+    # One <article> per language; the rendered note's language comes first and
+    # is the one shown on load. A duplicate language is skipped, not merged.
+    articles, langs = [], []
+    for v in find_variants(src):
+        vtext = text if v == src else v.read_text(encoding="utf-8")
+        vlang = lang if v == src else resolve_lang(read_frontmatter(vtext))
+        if vlang in langs: continue
+        vbody = parse_body(split_frontmatter(vtext))
+        if langs: vbody = _prefix_anchors(vbody, re.sub(r"[^a-z0-9-]", "", vlang.lower()))
+        articles.append(f'<article class="explainer" lang="{html.escape(vlang)}">\n{vbody}\n</article>')
+        langs.append(vlang)
+    body = "\n".join(articles)
+    switch, switch_css = lang_switch(langs)
     # Only ship the mermaid runtime when a diagram is actually present — no bloat otherwise.
     mermaid_js = ""
     if 'class="mermaid"' in body:
@@ -306,7 +397,10 @@ def main(argv):
             "</style>\n"
             '<script type="module">\n'
             "import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';\n"
-            "const dark = (document.documentElement.dataset.theme || '').includes('dark');\n"
+            # data-theme holds the theme NAME (clean-flat), so it never said "dark": a dark OS drew
+            # dark-on-dark diagrams. Read the color scheme the page actually uses instead.
+            "const cs = getComputedStyle(document.documentElement).colorScheme || '';\n"
+            "const dark = cs === 'dark' || (cs.includes('dark') && cs.includes('light') && matchMedia('(prefers-color-scheme: dark)').matches);\n"
             "mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'neutral', securityLevel: 'strict' });\n"
             "const lb = document.createElement('div');\n"
             "lb.className = 'mermaid-lightbox';\n"
@@ -341,8 +435,8 @@ def main(argv):
         '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></label></div>\n')
     page = (f'<!doctype html>\n<html lang="{lang}" data-theme="{html.escape(theme)}">\n<head>\n'
             f'<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-            f'<style>\n{norm}\n{theme_css}\n</style>\n</head>\n<body>\n{toggle}'
-            f'<div class="wrap"><article class="explainer">\n{body}\n</article></div>\n{mermaid_js}</body>\n</html>\n')
+            f'<style>\n{norm}\n{theme_css}\n{switch_css}</style>\n</head>\n<body>\n{toggle}{switch}'
+            f'<div class="wrap">{body}</div>\n{mermaid_js}</body>\n</html>\n')
     if out and out != "-": pathlib.Path(out).write_text(page, encoding="utf-8")
     else: sys.stdout.write(page)
 

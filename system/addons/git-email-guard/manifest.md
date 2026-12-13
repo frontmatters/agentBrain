@@ -1,7 +1,7 @@
 ---
 id: git-email-guard
 name: Git Email Guard (pre-commit hook)
-version: 0.1.2
+version: 0.1.4
 author: frontmatters
 kind: framework
 install: bash system/addons/git-email-guard/install.sh

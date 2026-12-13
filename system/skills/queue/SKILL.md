@@ -24,6 +24,11 @@ notes under `vault/queue/<scope>/`; status lives in frontmatter.
 
 ## Notes
 
+- **DoR/DoD**: Before `start`, apply the base readiness check in
+  `system/work-note-contract.md` and only the relevant risk layers. Before
+  `done`, compare the actual evidence with the task's acceptance criteria and
+  applicable completion layers. `verify:` is a useful executable proof, not
+  a substitute for UI/security/release checks or owner approval.
 - **Verify**: `verify:` is a shell command that proves the task is done, run from the
   caller's cwd. `done` runs it first; a failing proof refuses `done`, with a separate
   message when the proof itself could not run (exit 126/127). `QUEUE_FORCE=1 ... done`

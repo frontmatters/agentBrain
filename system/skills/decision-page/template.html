@@ -1,47 +1,132 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-page-id="dp-YYYY-MM-DD-SLUG">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Decisions: TOPIC</title>
+<!-- Early theme stamp, before the first paint, so a page set to dark does not flash light.
+     The key is the page id, as on the register page (dp:<page-id>-thema). -->
+<script>try{var t=localStorage.getItem("dp:"+(document.documentElement.getAttribute("data-page-id")||location.pathname)+"-thema");
+if(t&&t!=="auto")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 <style>
-  :root { --ink: #222; --muted: #6b6b6b; --line: #ddd; --bg: #f7f7f5; --card: #fff; --accent: #6b4fa0; --accent-soft: #efeaf8; --ok: #2f7d4f; --warn: #b3541e; }
-  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 32px 40px 80px; background: var(--bg); color: var(--ink); max-width: 1180px; }
-  h1 { font-size: 26px; margin: 0 0 6px; } .lede { color: var(--muted); margin: 0 0 28px; max-width: 72ch; }
+  /* Light on bare :root, dark twice (behind the preference and behind the stamp), and a
+     layout that holds at a phone's 390px: a house rule for any UI. */
+  :root { color-scheme: light dark; --ink: #222; --muted: #6b6b6b; --line: #ddd; --bg: #f7f7f5; --card: #fff; --mockbg: #fbfbfa; --th: #f1f1ee; --accent: #6b4fa0; --accent-soft: #efeaf8; --ok: #2f7d4f; --warn: #b3541e; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ink: #ece9f0; --muted: #a7a1ae; --line: #34303a; --bg: #141316; --card: #1d1b21; --mockbg: #18161b; --th: #232027; --accent: #b796dc; --accent-soft: #2a2333; --ok: #7cc48a; --warn: #e2b46a; } }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; --ink: #ece9f0; --muted: #a7a1ae; --line: #34303a; --bg: #141316; --card: #1d1b21; --mockbg: #18161b; --th: #232027; --accent: #b796dc; --accent-soft: #2a2333; --ok: #7cc48a; --warn: #e2b46a; }
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0 auto; padding: 32px 16px 80px; background: var(--bg); color: var(--ink); max-width: 1180px; position: relative; }
+  h1 { font-size: 26px; margin: 0 0 6px; padding-right: 130px; }
+  /* Three-state theme switch (system / light / dark), as on the register page; a house rule for any UI. */
+  .thema { position: absolute; top: 32px; right: 16px; display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--card); }
+  .thema button { padding: 6px 9px; border: 0; border-right: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; line-height: 0; }
+  .thema button:last-child { border-right: 0; } .thema button:hover { color: var(--ink); }
+  .thema button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+  .thema button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .thema svg { width: 15px; height: 15px; display: block; }
+  @media (max-width: 560px) { .thema { position: static; margin: 0 0 16px; width: max-content; } h1 { padding-right: 0; } } .lede { color: var(--muted); margin: 0 0 28px; max-width: 72ch; }
   h2 { font-size: 20px; margin: 44px 0 4px; } h3 { font-size: 15px; margin: 0 0 8px; }
   .why { color: var(--muted); margin: 0 0 16px; max-width: 80ch; }
-  .options { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 20px; }
   .option { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
   .option.advice { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   .option .tag { display: inline-block; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
   .option.advice .tag { color: var(--accent); }
   /* Mock idiom: a small wireframe vocabulary that is enough for flows and screens. */
-  .mock { border: 1px solid var(--line); border-radius: 8px; background: #fbfbfa; padding: 12px; margin: 10px 0 12px; font-size: 13px; }
+  .mock { border: 1px solid var(--line); border-radius: 8px; background: var(--mockbg); padding: 12px; margin: 10px 0 12px; font-size: 13px; }
   .mock .head { font-weight: 600; margin-bottom: 8px; } .mock .stepper { display: flex; gap: 10px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
   .mock .stepper b { color: var(--accent); } .mock .row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-top: 1px solid var(--line); }
   .mock .row:first-of-type { border-top: 0; } .mock .card { width: 26px; height: 36px; background: #fff; border: 1px solid #ccc; border-radius: 2px; flex: none; }
   .mock .name { flex: 1; } .mock .status { font-size: 11px; color: var(--muted); } .mock .btn { border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
   .mock .btn.solid { background: var(--accent); color: #fff; } .mock .btn.off { opacity: .45; } .mock .check { width: 14px; height: 14px; border: 1px solid #999; border-radius: 3px; flex: none; }
-  .mock .check.on { background: var(--accent); border-color: var(--accent); } .mock .nav { display: grid; gap: 6px; font-size: 12px; padding: 8px; background: #f1eef7; border-radius: 6px; width: 150px; }
+  .mock .check.on { background: var(--accent); border-color: var(--accent); } .mock .nav { display: grid; gap: 6px; font-size: 12px; padding: 8px; background: var(--accent-soft); border-radius: 6px; width: 150px; }
   .mock .nav span { padding: 3px 6px; } .mock .nav .x { color: #b33; text-decoration: line-through; } .mock .two { display: flex; gap: 12px; }
   .mock .aside { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #bbb; color: var(--muted); }
   .plus, .min { margin: 6px 0; padding-left: 18px; font-size: 13px; } .plus li::marker { color: var(--ok); } .min li::marker { color: var(--warn); }
   .evidence { font-size: 12px; color: var(--muted); margin-top: 8px; } .evidence a { color: var(--accent); }
   .evidence img { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; margin-top: 6px; }
   .compare { margin: 16px 0 0; border-collapse: collapse; font-size: 13px; width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .compare th, .compare td { text-align: left; padding: 7px 10px; border-top: 1px solid var(--line); vertical-align: top; } .compare th { background: #f1f1ee; border-top: 0; font-weight: 600; } .compare td:first-child { font-weight: 600; white-space: nowrap; }
+  .compare th, .compare td { text-align: left; padding: 7px 10px; border-top: 1px solid var(--line); vertical-align: top; } .compare th { background: var(--th); border-top: 0; font-weight: 600; } .compare td:first-child { font-weight: 600; white-space: nowrap; }
   .compare tr.advice td { background: var(--accent-soft); } .rejected { font-size: 13px; color: var(--muted); margin: 12px 0 0; max-width: 90ch; } .rejected b { color: var(--ink); }
   .choice { margin: 14px 0 0; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
-  .choice label { display: flex; gap: 6px; align-items: center; cursor: pointer; } .choice input[type=text] { flex: 1 1 260px; font: inherit; padding: 6px 8px; border: 1px solid #bbb; border-radius: 6px; }
-  .toolbar { position: sticky; top: 0; z-index: 3; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 0 0 20px; display: flex; gap: 10px; align-items: center; font-size: 13px; }
-  .toolbar button { font: inherit; padding: 6px 12px; border: 1px solid #bbb; border-radius: 6px; background: #fff; cursor: pointer; } .toolbar .count { margin-left: auto; color: var(--muted); }
-  .timeline { display: flex; gap: 8px; align-items: center; font-size: 12px; margin: 10px 0; } .timeline span { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; } .timeline i { color: var(--muted); font-style: normal; }
+  .choice label { display: flex; gap: 6px; align-items: center; cursor: pointer; } .choice input[type=text] { flex: 1 1 240px; min-width: 0; font: inherit; padding: 6px 8px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  .toolbar { position: sticky; top: 0; z-index: 3; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 0 0 20px; display: flex; gap: 10px; align-items: center; font-size: 13px; flex-wrap: wrap; }
+  .toolbar button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--card); cursor: pointer; } .toolbar .count { margin-left: auto; color: var(--muted); }
+  .timeline { display: flex; gap: 8px; align-items: center; font-size: 12px; margin: 10px 0; } .timeline span { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); } .timeline i { color: var(--muted); font-style: normal; }
+  /* Live status: grey dot when the answers stay in this browser, green when serve.mjs takes them, amber when a save did not arrive. */
+  .live::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); margin-right: 7px; vertical-align: 1px; }
+  .live[data-stand="live"]::before, .live[data-stand="ontvangen"]::before { background: var(--ok); } .live[data-stand="ontvangen"] { color: var(--ok); } .live[data-stand="fout"]::before { background: var(--warn); }
+  /* Provenance of every argument: measured, calculated from measurements, or estimated. */
+  .prov { display: inline-block; font-size: 11px; line-height: 1.4; padding: 0 6px; margin-left: 4px; border-radius: 999px; border: 1px solid currentColor; vertical-align: 1px; white-space: nowrap; }
+  .prov.measured { color: var(--ok); } .prov.calculated { color: var(--accent); } .prov.estimated { color: var(--warn); }
+  .page-id { margin: -4px 0 12px; font-size: .75rem; color: var(--muted, #666); }
+  /* Rounds: a follow-up sits under the question it came from, with its round and the note it
+     answers; a decided question can fold to one line (script below). */
+  /* Filter: all, to answer, answered. "To answer" is a question with neither a choice nor a note
+     of its own; a parent that is open only through its follow-up is not one. */
+  .filter { display: inline-flex; flex-wrap: wrap; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--card); }
+  .filter button { font: inherit; font-size: 13px; border: 0; border-right: 1px solid var(--line); padding: 6px 11px; color: var(--ink); background: none; cursor: pointer; font-variant-numeric: tabular-nums; }
+  .filter button:last-child { border-right: 0; }
+  .filter button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+  section.decision.uitgefilterd { display: none; }
+  .rondestand { margin: 0 0 10px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  section.decision[data-parent] { margin-left: 28px; padding-left: 16px; border-left: 2px solid var(--accent); }
+  @media (max-width: 600px) { section.decision[data-parent] { margin-left: 4px; padding-left: 10px; } }
+  .ronde-kop { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 44px 0 0; font-size: 12px; color: var(--muted); }
+  .ronde-kop + h2 { margin-top: 6px; }
+  .ronde-id { font-family: ui-monospace, Menlo, monospace; color: var(--accent); font-weight: 600; }
+  .ronde-tag { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 0 8px; }
+  .ronde-schreef { flex-basis: 100%; margin: 4px 0 2px; }
+  .ronde-noot, .notitie-quote { margin: 0; padding: 2px 0 2px 10px; border-left: 2px solid var(--accent); color: var(--ink); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 80ch; }
+  .ronde-noot[data-label]:not([data-label=""])::before { content: attr(data-label); display: block; font-size: 12px; color: var(--muted); }
+  .ronde-betekenis { margin: 6px 0 0; font-size: 14px; color: var(--ink); max-width: 80ch; } .ronde-betekenis b { font-weight: 600; }
+  /* The remark as entry point of the next round: the parent keeps one line and a read-only input. */
+  .notitie-regel { flex: 1 1 100%; display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; font-size: 13px; color: var(--muted); }
+  .notitie-regel a { color: var(--accent); } .notitie-tekst { min-width: 0; overflow-wrap: anywhere; } .notitie-label { display: block; font-size: 12px; margin-bottom: 4px; }
+  .notitie-regel button { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--bg); cursor: pointer; flex: none; }
+  .agent-antwoord { margin: 6px 0 0; color: var(--ink); max-width: 80ch; }
+  .choice.notitie-dicht input[type=text] { display: none; }
+  .page-note { margin: 36px 0 12px; padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  .page-note h2 { margin: 0 0 4px; font-size: 18px; } .page-note p { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
+  .page-note textarea { box-sizing: border-box; width: 100%; min-height: 110px; resize: vertical; font: inherit; padding: 8px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  /* display: flex above would beat the hidden attribute. */
+  .notitie-regel[hidden], .besloten-regel[hidden], .ronde-schreef[hidden] { display: none; }
+  .besloten-regel { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin: 20px 0 0; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+  .besloten-regel span { min-width: 0; overflow-wrap: anywhere; }
+  .besloten-regel button { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--bg); cursor: pointer; flex: none; }
+  .ingeklapt > :not(.besloten-regel) { display: none; }
+  .klaar-hint { flex-basis: 100%; order: 99; font-size: 12px; color: var(--muted); }
+  /* A compare table with four or more columns does not fit a 390px phone, and overflow-x on a wrapper
+     hides the last column without the reader noticing.
+     Below 600px every row becomes a block and each cell carries its column name from data-label,
+     which the script fills from the header row. */
+  @media (max-width: 600px) {
+    .compare, .compare tbody, .compare tr, .compare td { display: block; width: 100%; }
+    .compare tr:first-child { display: none; }
+    .compare tr { border-top: 1px solid var(--line); padding: 6px 0; }
+    .compare td { border-top: 0; padding: 3px 10px; white-space: normal; }
+    .compare td:not(:first-child):not(:empty)::before { content: attr(data-label) ": "; color: var(--muted); }
+  }
 </style>
 
+<div class="thema" role="group" aria-label="View">
+<button type="button" data-thema="auto" aria-pressed="false" title="System" aria-label="System"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h12v8H2z"/><path d="M6 14h4"/><path d="M8 11v3"/></svg></button>
+<button type="button" data-thema="light" aria-pressed="false" title="Light" aria-label="Light"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3.2"/><path d="M8 1v1.6M8 13.4V15M15 8h-1.6M2.6 8H1M12.9 3.1l-1.1 1.1M4.2 11.8l-1.1 1.1M12.9 12.9l-1.1-1.1M4.2 4.2L3.1 3.1"/></svg></button>
+<button type="button" data-thema="dark" aria-pressed="false" title="Dark" aria-label="Dark"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M13.4 9.6A5.8 5.8 0 0 1 6.4 2.6a5.9 5.9 0 1 0 7 7z"/></svg></button>
+</div>
+
 <h1>Decisions: TOPIC</h1>
+<p class="page-id"><code>dp-YYYY-MM-DD-SLUG</code></p>
 <p class="lede">From the walkthrough of DATE. Per decision: A is how it works now, B my advice (outlined), C and D the other directions I weighed; below them a table that sets them side by side and what I rejected, with the reason. Choose under each decision and copy everything as markdown into the chat. Evidence: the screenshots in <code>EVIDENCE_DIR</code>.</p>
+<p class="lede"><b>Where each argument comes from</b>: <span class="prov measured">measured</span> I measured or checked it myself on DATE (page, code, git, backlog); <span class="prov calculated">calculated</span> is derived from measured numbers; <span class="prov estimated">estimated</span> is a guess or a general design rule not tested in this product.</p>
 <p class="lede"><b>Terms</b> (from GLOSSARY_OR_SPEC): ROLE_A, ROLE_B; OBJECT_A, OBJECT_B.</p>
 
-<div class="toolbar"><span>Your choices stay in this browser.</span><button id="copy">Copy decisions as markdown</button><button id="clear">Clear</button><span class="count" id="count"></span></div>
+<div class="filter" role="group" id="filter"></div>
+<p class="rondestand" id="rondestand" aria-live="polite"></p>
+<div class="toolbar"><span class="live" id="live" data-stand="lokaal">Your choices stay in this browser.</span><button id="copy">Copy decisions as markdown</button><button id="clear">Clear</button><span class="count" id="count"></span></div>
 
+<!-- One section per decision: the rounds (data-round, data-parent, data-decided) sit on it. -->
+<section class="decision">
 <h2>1. DECISION_TITLE</h2>
 <p class="why">Why this is a decision: the current behaviour, what it breaks or duplicates, in two sentences.</p>
 <div class="options">
@@ -56,8 +141,8 @@
       <div class="row"><span class="check on"></span><span class="card"></span><span class="name">Object one</span><span class="status">done</span><span class="btn">View</span></div>
       <div class="row"><span class="check"></span><span class="card"></span><span class="name">Object two</span><span class="status">to do</span><span class="btn">View</span></div>
       <div class="row" style="justify-content:flex-end"><span class="btn solid off">Primary action (1 left)</span></div></div>
-    <ul class="plus"><li>Why it is better.</li></ul>
-    <ul class="min"><li>What it costs or risks.</li></ul></div>
+    <ul class="plus"><li>Why it is better: the field grows from 298 px <span class="prov measured">measured</span> to 332 px <span class="prov calculated">calculated</span>.</li></ul>
+    <ul class="min"><li>What it costs or risks <span class="prov estimated">estimated</span>.</li></ul></div>
   <div class="option"><span class="tag">Option C</span><h3>Another direction</h3>
     <div class="mock"><div class="head">Sketch</div><div class="row"><span class="name">…</span></div></div>
     <ul class="plus"><li>…</li></ul><ul class="min"><li>…</li></ul></div>
@@ -72,28 +157,272 @@
 <tr><td>D</td><td>…</td><td>…</td><td>small</td></tr></table>
 <p class="rejected"><b>Also considered, rejected:</b> the option and the reason in one sentence.</p>
 <div class="choice" data-decision="1. DECISION_TITLE"><label><input type="radio" name="d1" value="A: keep as is"> A: keep as is</label><label><input type="radio" name="d1" value="B: the proposal"> B: the proposal</label><label><input type="radio" name="d1" value="C: another direction"> C</label><label><input type="radio" name="d1" value="D: the simplest direction"> D</label><input type="text" placeholder="remark (optional)"></div>
+</section>
+
+<!-- A follow-up round (see SKILL.md "Rounds"): a counter-question from the owner's remark on 1
+     becomes 1a, placed right under 1, never a rewrite of 1 and never a new page. data-parent is
+     the parent's radio name; data-quote freezes the remark it answers (without it the page quotes
+     the parent's current remark); it is quoted once, above the first follow-up, with an optional
+     data-meaning line. The parent then shows "Your note (round 1) -> continued in 1a" instead of
+     its remark field (input kept, read-only, still exported). A remark answered without a
+     follow-up: data-answer="THE_ANSWER" on the question's section. Once 1 is decided,
+     data-decided="N" on its section folds it to one line "Decided in round N: <choice>" with a
+     "change" toggle.
+<section class="decision" data-round="2" data-parent="d1" data-quote="THE_OWNER_REMARK" data-meaning="WHAT_THE_REMARK_MEANS">
+<h2>1a. FOLLOW_UP_TITLE</h2>
+<p class="why">...</p>
+<div class="choice" data-decision="1a. FOLLOW_UP_TITLE"><label><input type="radio" name="d1a" value="A: ..."> A</label><label><input type="radio" name="d1a" value="B: ..."> B</label><input type="text" placeholder="remark (optional)"></div>
+</section> -->
 
 <h2>Without a decision, already to do</h2>
 <p class="why">Defects, not choices: list them so the owner sees what happens regardless.</p>
 
 <script>
 (() => {
+  // Controls around the decisions follow <html lang>: add a language by adding a key,
+  // never by editing the code that reads it. The decisions themselves are authored text.
+  const TAAL = {
+    nl: { gekozen: (n, t) => n + ' van ' + t + ' gekozen', nietGekozen: 'nog niet gekozen', beantwoord: 'beantwoord',
+          kolommen: '| beslissing | keuze | toelichting |', gekopieerd: 'Gekopieerd: plak het in de chat.', handmatig: 'Kopieer met de hand:', wisVraag: 'Keuzes wissen?',
+          lokaal: 'Opgeslagen in deze browser', live: 'Live: je keuzes komen direct bij de agent', opgeslagen: (t) => 'Live: opgeslagen voor de agent · ' + t,
+          ontvangen: (t) => 'Ontvangen door de agent · ' + t, klaarKnop: 'Verwerk mijn antwoorden', klaarGemeld: (t) => 'Klaar gemeld bij de agent · ' + t, fout: 'Niet verstuurd, wel opgeslagen in deze browser', weg: 'Verbinding met de agent weg, opgeslagen in deze browser',
+          klaarHint: 'Ik verwerk je keuzes en notities. Nieuwe vragen komen als volgende ronde onder de vraag waar ze uit voortkwamen.',
+          stand: (b, o, n) => b + ' besloten · ' + o + ' open' + (n === null ? '' : ' · ' + n + ' nieuw in deze ronde'),
+          ronde: (n) => 'Ronde ' + n, volgtUit: (id) => 'volgt uit ' + id, beslotenIn: (r, l) => 'Besloten in ronde ' + r + ': ' + l, wijzig: 'wijzig', inklappen: 'inklappen',
+          uitNotitie: (p) => 'uit jouw notitie bij ' + p, jeSchreef: (r) => 'Je schreef in ronde ' + r + ':', betekenis: 'Wat dat betekent:',
+          jouwNotitie: (r) => 'Jouw notitie (ronde ' + r + ')', verderIn: '→ verder in', antwoord: 'Antwoord:',
+          kolommenRondes: '| beslissing | ronde | volgt uit | keuze | toelichting |', overigKop: 'Overige punten', overigHint: 'Iets dat bij geen enkele vraag hoort, of nog open staat? Schrijf het hier; het gaat mee met je antwoorden.', overigExport: 'Overige punten', filterLabel: 'Toon vragen', filter: { alle: 'Alle', open: 'Te beantwoorden', beantwoord: 'Beantwoord' }, thema: ['Weergave', 'Systeem', 'Licht', 'Donker'] },
+    en: { gekozen: (n, t) => n + ' of ' + t + ' chosen', nietGekozen: 'not chosen yet', beantwoord: 'answered',
+          kolommen: '| decision | choice | remark |', gekopieerd: 'Copied: paste it into the chat.', handmatig: 'Copy by hand:', wisVraag: 'Clear the choices?',
+          lokaal: 'Your choices stay in this browser.', live: 'Live: your choices go straight to the agent', opgeslagen: (t) => 'Live: saved for the agent · ' + t,
+          ontvangen: (t) => 'Received by the agent · ' + t, klaarKnop: 'Process my answers', klaarGemeld: (t) => 'Marked done for the agent · ' + t, fout: 'Not sent, saved in this browser', weg: 'Connection to the agent lost, saved in this browser',
+          klaarHint: 'I process your choices and notes. New questions come back as the next round, under the question they came from.',
+          stand: (b, o, n) => b + ' decided · ' + o + ' open' + (n === null ? '' : ' · ' + n + ' new this round'),
+          ronde: (n) => 'Round ' + n, volgtUit: (id) => 'follows from ' + id, beslotenIn: (r, l) => 'Decided in round ' + r + ': ' + l, wijzig: 'change', inklappen: 'collapse',
+          uitNotitie: (p) => 'from your note on ' + p, jeSchreef: (r) => 'You wrote in round ' + r + ':', betekenis: 'What that means:',
+          jouwNotitie: (r) => 'Your note (round ' + r + ')', verderIn: '→ continued in', antwoord: 'Answer:',
+          kolommenRondes: '| decision | round | follows from | choice | remark |', overigKop: 'Other open points', overigHint: 'Anything that belongs to no single question, or is still open? Write it here; it travels with your answers.', overigExport: 'Other open points', filterLabel: 'Show questions', filter: { alle: 'All', open: 'To answer', beantwoord: 'Answered' }, thema: ['View', 'System', 'Light', 'Dark'] },
+  };
+  const T = TAAL[document.documentElement.lang] || TAAL.en;
   const KEY = 'decision-page:' + location.pathname;
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
-  const save = (d) => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch {} count(); };
+  const write = (d) => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch {} count(); };
+  const save = (d) => { write(d); live.push(); };
+  // The page note: open points that belong to no question, one field per
+  // page at the bottom. Stored beside the answers, sent as pageNote, exported as its own section.
+  // Same block in register.js; keep the two in step.
+  const NKEY = KEY + ':note';
+  const readNote = () => { try { return localStorage.getItem(NKEY) || ''; } catch { return ''; } };
+  const writeNote = (v) => { try { localStorage.setItem(NKEY, v); } catch {} };
+  const noteBox = (() => {
+    const box = document.createElement('section'); box.className = 'page-note'; box.id = 'page-note';
+    const h = document.createElement('h2'); h.textContent = T.overigKop;
+    const p = document.createElement('p'); p.id = 'page-note-hint'; p.textContent = T.overigHint;
+    const t = document.createElement('textarea'); t.id = 'page-note-text'; t.setAttribute('aria-labelledby', 'page-note-hint'); t.value = readNote();
+    t.addEventListener('input', () => { writeNote(t.value); live.push(); });
+    box.append(h, p, t);
+    const all = [...document.querySelectorAll('.choice')]; const last = all[all.length - 1];
+    (last ? (last.closest('section') || last) : document.body.lastElementChild).after(box);
+    return t;
+  })();
   const blocks = [...document.querySelectorAll('.choice')];
-  const count = () => { const d = read(); const n = blocks.filter((b) => d[b.dataset.decision]?.choice).length; document.getElementById('count').textContent = n + ' of ' + blocks.length + ' chosen'; };
-  const d0 = read();
+  // Rounds: one page per topic, and a counter-question comes back as a
+  // follow-up section under the question it came from (data-round="2" data-parent="d5"), never as a
+  // rewrite of an answered question or a new page. "Decided" means a choice and no open follow-up;
+  // "open" means neither choice nor remark, or an open follow-up below it; a remark on its own
+  // answers the question, but a follow-up made from it keeps it open until that is answered.
+  // Same logic as register.js; keep the two in step.
+  const rondeVan = (el) => Math.max(1, parseInt(el?.dataset.round, 10) || 1);
+  const hostOf = (b) => b.closest('section.decision') || b;
+  const idOf = (b) => { const r = b.querySelector('input[type=radio]'); return r ? r.name : ''; };
+  const metRondes = blocks.some((b) => rondeVan(hostOf(b)) > 1 || hostOf(b).dataset.parent);
+  const rondes = (items) => {
+    const kids = new Map();
+    for (const x of items) if (x.parent) { if (!kids.has(x.parent)) kids.set(x.parent, []); kids.get(x.parent).push(x); }
+    const memo = new Map();
+    const open = (x, pad = new Set()) => {
+      if (memo.has(x.id)) return memo.get(x.id);
+      if (pad.has(x.id)) return false;   // a cycle in data-parent: do not loop
+      pad.add(x.id);
+      const v = !(x.choice || x.note) || (kids.get(x.id) || []).some((k) => open(k, pad));
+      memo.set(x.id, v); return v;
+    };
+    const state = new Map(items.map((x) => [x.id, open(x) ? 'open' : x.choice ? 'besloten' : 'beantwoord']));
+    const max = Math.max(1, ...items.map((x) => x.round));
+    const tel = (st) => [...state.values()].filter((v) => v === st).length;
+    return { state, max, metRondes: items.some((x) => x.round > 1 || x.parent),
+      besloten: tel('besloten'), open: tel('open'), nieuw: max > 1 ? items.filter((x) => x.round === max).length : 0 };
+  };
+  const uitgeklapt = new Set();   // decided questions the owner opened with "change"; they stay open this visit
+  const notitieOpen = new Set();  // old remarks the owner reopened with "change"
+  // The remark is the entry point of the next round, not a duplicate: the
+  // first follow-up opens with "1a · Round 2 · from your note on 1", the remark quoted once and an
+  // optional data-meaning line; the parent shows "Your note (round 1) -> continued in 1a" instead of
+  // its remark field (the input stays, read-only, so the remark is still stored and exported).
+  // data-answer on a question: the agent answered the remark without a follow-up. Same as register.js.
+  const toon = (id) => id.replace(/^d(?=\d)/, '');   // radio name d1a reads as 1a
+  const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
+  const opbouw = (host, b, id) => {
+    if (host._ronde) return host._ronde;
+    const r = {};
+    if (host.dataset.round || host.dataset.parent) {
+      r.kop = mk('div', 'ronde-kop');
+      r.kop.append(mk('span', 'ronde-id', toon(id)), mk('span', 'ronde-tag', T.ronde(rondeVan(host))));
+      if (host.dataset.parent) { r.uit = mk('span', 'ronde-uit'); r.kop.append(r.uit); }
+      r.schreef = mk('div', 'ronde-schreef'); r.quote = mk('blockquote', 'ronde-noot'); r.schreef.append(r.quote);
+      if (host.dataset.meaning) { const m = mk('p', 'ronde-betekenis'); m.append(mk('b', '', T.betekenis), ' ', host.dataset.meaning); r.schreef.append(m); }
+      r.kop.append(r.schreef);
+      host.prepend(r.kop);
+      if (!host.id) host.id = 'dp-' + id;
+    }
+    if (host.dataset.decided !== undefined) {
+      r.regel = mk('div', 'besloten-regel'); r.tekst = mk('span');
+      r.knop = mk('button'); r.knop.type = 'button';
+      r.knop.addEventListener('click', () => { if (uitgeklapt.has(id)) uitgeklapt.delete(id); else uitgeklapt.add(id); count(); });
+      r.regel.append(r.tekst, r.knop); host.prepend(r.regel);
+    }
+    r.inp = b.querySelector('input[type=text]');
+    if (r.inp) {
+      r.nregel = mk('div', 'notitie-regel'); r.nregel.hidden = true; r.ntekst = mk('div', 'notitie-tekst');
+      r.nknop = mk('button'); r.nknop.type = 'button';
+      r.nknop.addEventListener('click', () => { if (notitieOpen.has(id)) notitieOpen.delete(id); else notitieOpen.add(id); count(); if (notitieOpen.has(id)) r.inp.focus(); });
+      r.nregel.append(r.ntekst, r.nknop); r.inp.before(r.nregel);
+    }
+    return (host._ronde = r);
+  };
+  // The filter applies on a click only, so a question does not vanish while it is being answered;
+  // the counts on its buttons follow every change.
+  const filter = (() => {
+    const bar = document.getElementById('filter'); if (!bar) return { tel() {} };
+    bar.setAttribute('aria-label', T.filterLabel);
+    const knoppen = Object.keys(T.filter).map((f) => { const k = document.createElement('button'); k.type = 'button'; k.dataset.f = f; k.setAttribute('aria-pressed', String(f === 'alle')); bar.append(k); return k; });
+    bar.addEventListener('click', (e) => { const k = e.target.closest('button'); if (!k) return;
+      for (const x of blocks.map(hostOf)) x.classList.toggle('uitgefilterd', k.dataset.f !== 'alle' && x.classList.contains('te-beantwoorden') !== (k.dataset.f === 'open'));
+      for (const b of knoppen) b.setAttribute('aria-pressed', String(b === k)); });
+    return { tel(open, alle) { const n = { alle, open, beantwoord: alle - open }; for (const k of knoppen) k.textContent = T.filter[k.dataset.f] + ' (' + n[k.dataset.f] + ')'; } };
+  })();
+  const count = () => {
+    const d = read(); const n = blocks.filter((b) => d[b.dataset.decision]?.choice).length; document.getElementById('count').textContent = T.gekozen(n, blocks.length);
+    const items = blocks.map((b) => { const x = d[b.dataset.decision] || {}, h = hostOf(b);
+      return { b, h, id: idOf(b), round: rondeVan(h), parent: h.dataset.parent || null, choice: !!x.choice, note: !!(x.remark || '').trim(), keus: x.choice || '', remark: (x.remark || '').trim() }; });
+    const st = rondes(items), perId = new Map(items.map((x) => [x.id, x])), kinderen = new Map();
+    for (const x of items) if (x.parent) { if (!kinderen.has(x.parent)) kinderen.set(x.parent, []); kinderen.get(x.parent).push(x); }
+    for (const x of items) {
+      const s = st.state.get(x.id), r = opbouw(x.h, x.b, x.id), o = x.parent ? perId.get(x.parent) : null, kids = kinderen.get(x.id) || [];
+      x.h.classList.toggle('open', s === 'open'); x.h.classList.toggle('besloten', s === 'besloten');
+      x.h.classList.toggle('te-beantwoorden', !(x.choice || x.note));
+      if (r.kop) {
+        // A sibling takes the group's frozen quote, so 1b says "from your note on 1" just like 1a.
+        const q = (x.h.dataset.quote ?? (kinderen.get(x.parent) || []).map((k) => k.h.dataset.quote).find((v) => v !== undefined) ?? o?.remark ?? '').trim();
+        if (r.uit) r.uit.textContent = q ? T.uitNotitie(toon(x.parent)) : T.volgtUit(toon(x.parent));
+        r.quote.textContent = q; r.quote.dataset.label = o ? T.jeSchreef(o.round) : '';
+        r.schreef.hidden = !((!x.parent || kinderen.get(x.parent)?.[0] === x) && (q || x.h.dataset.meaning));
+      }
+      if (r.regel) {
+        const dicht = s === 'besloten' && !uitgeklapt.has(x.id);
+        x.h.classList.toggle('ingeklapt', dicht); r.regel.hidden = s !== 'besloten';
+        r.tekst.textContent = T.beslotenIn(parseInt(x.h.dataset.decided, 10) || x.round, x.keus);
+        r.knop.textContent = dicht ? T.wijzig : T.inklappen; r.knop.setAttribute('aria-expanded', String(!dicht));
+      }
+      if (r.inp) {
+        const answer = x.h.dataset.answer, ingang = !!x.remark && (kids.length > 0 || !!answer);
+        if (ingang && !r.inp.readOnly && document.activeElement === r.inp) notitieOpen.add(x.id);   // never fold a remark while it is being typed
+        const dicht = ingang && !notitieOpen.has(x.id);
+        x.b.classList.toggle('notitie-dicht', dicht); r.inp.readOnly = dicht; r.nregel.hidden = !ingang;
+        if (ingang) {
+          r.ntekst.replaceChildren();
+          if (kids.length) { r.ntekst.append(T.jouwNotitie(x.round) + ' ' + T.verderIn + ' '); kids.forEach((k, i) => { const a = mk('a', '', toon(k.id)); a.href = '#dp-' + k.id; r.ntekst.append(...(i ? [', ', a] : [a])); }); }
+          else { const an = mk('p', 'agent-antwoord'); an.append(mk('b', '', T.antwoord), ' ', answer); r.ntekst.append(mk('span', 'notitie-label', T.jouwNotitie(x.round)), mk('blockquote', 'notitie-quote', x.remark), an); }
+          r.nknop.textContent = dicht ? T.wijzig : T.inklappen; r.nknop.setAttribute('aria-expanded', String(!dicht));
+        }
+      }
+    }
+    filter.tel(items.filter((x) => !(x.choice || x.note)).length, items.length);
+    const el = document.getElementById('rondestand');
+    if (el) el.textContent = T.stand(st.besloten, st.open, st.metRondes ? st.nieuw : null);
+  };
+  const apply = () => { const d = read(); for (const b of blocks) { const x = d[b.dataset.decision] || {}; for (const r of b.querySelectorAll('input[type=radio]')) r.checked = r.value === x.choice; b.querySelector('input[type=text]').value = x.remark || ''; } count(); };
   for (const b of blocks) {
-    const name = b.dataset.decision; const stored = d0[name] || {};
-    for (const r of b.querySelectorAll('input[type=radio]')) { if (r.value === stored.choice) r.checked = true; r.addEventListener('change', () => { const d = read(); d[name] = { ...(d[name] || {}), choice: r.value }; save(d); }); }
-    const t = b.querySelector('input[type=text]'); t.value = stored.remark || ''; t.addEventListener('input', () => { const d = read(); d[name] = { ...(d[name] || {}), remark: t.value }; save(d); });
+    const name = b.dataset.decision;
+    for (const r of b.querySelectorAll('input[type=radio]')) r.addEventListener('change', () => { const d = read(); d[name] = { ...(d[name] || {}), choice: r.value }; save(d); });
+    const t = b.querySelector('input[type=text]'); t.addEventListener('input', () => { const d = read(); d[name] = { ...(d[name] || {}), remark: t.value }; save(d); });
   }
   const NL = String.fromCharCode(10);
-  const markdown = () => { const d = read(); const lines = ['# Decisions (' + new Date().toISOString().slice(0, 10) + ')', '', '| decision | choice | remark |', '|---|---|---|']; for (const b of blocks) { const x = d[b.dataset.decision] || {}; lines.push('| ' + b.dataset.decision + ' | ' + (x.choice || 'not chosen yet') + ' | ' + (x.remark || '').split('|').join('¦') + ' |'); } return lines.join(NL) + NL; };
-  document.getElementById('copy').onclick = async () => { const md = markdown(); try { await navigator.clipboard.writeText(md); alert('Copied: paste it into the chat.'); } catch { prompt('Copy by hand:', md); } };
-  document.getElementById('clear').onclick = () => { if (confirm('Clear the choices?')) { save({}); for (const r of document.querySelectorAll('input[type=radio]')) r.checked = false; for (const t of document.querySelectorAll('.choice input[type=text]')) t.value = ''; } };
-  count();
+  // A page with rounds adds two columns (round, follows from) so answers from different rounds
+  // stay traceable; a page without rounds exports exactly as before.
+  const markdown = () => { const d = read(); const lines = ['# ' + document.title + ' · ' + document.documentElement.dataset.pageId, '', 'page: `' + (live.pad || decodeURI(location.pathname)) + '` · ' + T.beantwoord + ' ' + new Date().toISOString().slice(0, 10), '', metRondes ? T.kolommenRondes : T.kolommen, metRondes ? '|---|---|---|---|---|' : '|---|---|---|']; for (const b of blocks) { const x = d[b.dataset.decision] || {}, h = hostOf(b); lines.push('| ' + b.dataset.decision + ' | ' + (metRondes ? rondeVan(h) + ' | ' + (h.dataset.parent || '') + ' | ' : '') + (x.choice || T.nietGekozen) + ' | ' + (x.remark || '').split('|').join('¦') + ' |'); } const n = readNote().trim(); if (n) lines.push('', '## ' + T.overigExport, '', n); return lines.join(NL) + NL; };
+  document.getElementById('copy').onclick = async () => { const md = markdown(); try { await navigator.clipboard.writeText(md); alert(T.gekopieerd); } catch { prompt(T.handmatig, md); } };
+  document.getElementById('clear').onclick = () => { if (confirm(T.wisVraag)) { writeNote(''); noteBox.value = ''; save({}); apply(); } };
+  // Theme switch, as on the register page. "auto" removes the stamp so prefers-color-scheme decides
+  // again; the key matches the early stamp in <head>.
+  const TKEY = 'dp:' + (document.documentElement.dataset.pageId || location.pathname) + '-thema';
+  const tknoppen = [...document.querySelectorAll('.thema button[data-thema]')];
+  const groep = document.querySelector('.thema'); if (groep && T.thema) groep.setAttribute('aria-label', T.thema[0]);
+  tknoppen.forEach((b) => { const i = ['auto', 'light', 'dark'].indexOf(b.dataset.thema); if (T.thema && i >= 0) { b.title = T.thema[i + 1]; b.setAttribute('aria-label', T.thema[i + 1]); } });
+  const zetThema = (k) => { if (k === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', k); try { localStorage.setItem(TKEY, k); } catch {} tknoppen.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.thema === k))); };
+  tknoppen.forEach((b) => b.addEventListener('click', () => zetThema(b.dataset.thema)));
+  let bewaardThema = 'auto'; try { bewaardThema = localStorage.getItem(TKEY) || 'auto'; } catch {}
+  zetThema(bewaardThema);
+  for (const t of document.querySelectorAll('.compare')) { const hs = [...t.rows[0].cells].map((c) => c.textContent.trim()); for (const r of [...t.rows].slice(1)) [...r.cells].forEach((c, i) => { c.dataset.label = hs[i]; }); }
+
+  // Live mode (serve.mjs). Opened as file:// nothing below runs and the page works as
+  // before: localStorage plus the copy button. Served, every change goes to the agent.
+  // Relative URLs and fetch/SSE only: a ws:// or http:// URL from a page behind an
+  // HTTPS proxy (tailscale serve) is mixed content and the browser blocks it silently.
+  // Same block in register.js; keep the two in step.
+  const live = (() => {
+    const el = document.getElementById('live'), pageId = document.documentElement.dataset.pageId || '';
+    const api = { aan: false, pad: null, push() {}, flush: () => Promise.resolve() };
+    const zet = (tekst, stand) => { el.textContent = tekst; el.dataset.stand = stand; };
+    const tijd = () => new Date().toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' });
+    zet(T.lokaal, 'lokaal');
+    if (location.protocol === 'file:' || !/^dp-\d{4}-\d{2}-\d{2}-[a-z0-9-]+$/.test(pageId)) return api;
+    // "Process my answers": the owner tells the agent here instead of in the terminal. The flag rides on
+    // the next save; serve.mjs --wait wakes the agent on it. A change after it clears it again.
+    let timer = null, weg = false, klaar = false, klaarKnop = null, vuil = false;   // vuil: an undelivered change; only that is resent after a reconnect
+    // round/parent travel along only on a page with rounds: an old page posts what it always posted.
+    const collect = () => { const d = read(); return blocks.map((b) => { const x = d[b.dataset.decision] || {}; const r = b.querySelector('input[type=radio]'), h = hostOf(b); return { id: r ? r.name : '', question: b.dataset.decision, choice: x.choice || null, label: x.choice || null, note: x.remark || '', ...(metRondes ? { round: rondeVan(h), parent: h.dataset.parent || null } : {}) }; }); };
+    const send = async () => {
+      clearTimeout(timer); timer = null;
+      try {
+        const r = await fetch('api/answers', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Decision-Page': '1' },
+          body: JSON.stringify({ pageId, title: document.title, kind: 'option', lang: document.documentElement.lang || 'en', decisions: collect(), markdown: markdown(), pageNote: readNote(), done: klaar, at: new Date().toISOString() }) });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        vuil = false;
+        zet(klaar ? T.klaarGemeld(tijd()) : T.opgeslagen(tijd()), 'live');
+      } catch { zet(T.fout, 'fout'); }
+    };
+    api.push = () => { if (!api.aan) return; vuil = true; if (klaar) { klaar = false; if (klaarKnop) { klaarKnop.disabled = false; } } clearTimeout(timer); timer = setTimeout(send, 400); };
+    api.flush = () => (timer ? send() : Promise.resolve());
+    (async () => {
+      try {
+        const c = new AbortController(); const t = setTimeout(() => c.abort(), 1200);
+        const r = await fetch('api/health', { signal: c.signal, cache: 'no-store' }); clearTimeout(t);
+        const h = r.ok ? await r.json() : null;
+        if (!h || !h.ok) return;
+        api.aan = true; api.pad = (h.pages || {})[pageId] || null;
+      } catch { return; }
+      zet(T.live, 'live');
+      klaarKnop = document.createElement('button'); klaarKnop.id = 'done'; klaarKnop.textContent = T.klaarKnop;
+      klaarKnop.onclick = async () => { klaar = true; klaarKnop.disabled = true; await send(); };
+      const hint = document.createElement('span'); hint.className = 'klaar-hint'; hint.id = 'done-hint'; hint.textContent = T.klaarHint;
+      klaarKnop.setAttribute('aria-describedby', hint.id);
+      document.getElementById('count')?.before(klaarKnop);
+      klaarKnop.parentElement?.append(hint);
+      // A new port is a new origin with an empty localStorage: take what the server kept.
+      try {
+        const r = await fetch('api/answers?page=' + encodeURIComponent(pageId), { cache: 'no-store' });
+        if (r.ok) { const j = await r.json(); if (!readNote() && typeof j.pageNote === 'string' && j.pageNote) { writeNote(j.pageNote); noteBox.value = j.pageNote; } const d = read(); let nieuw = false; for (const x of j.decisions || []) if (!d[x.question] && (x.choice || x.note)) { d[x.question] = { choice: x.choice || undefined, remark: x.note || '' }; nieuw = true; } if (nieuw) { write(d); apply(); } }
+      } catch {}
+      const es = new EventSource('api/events');
+      es.addEventListener('hello', () => { if (weg) { weg = false; zet(T.live, 'live'); if (vuil) send(); } });
+      es.addEventListener('read', (e) => { if (JSON.parse(e.data).pageId === pageId) zet(T.ontvangen(tijd()), 'ontvangen'); });
+      es.addEventListener('reload', (e) => { const f = JSON.parse(e.data).file || ''; if (!f.endsWith('.html') || decodeURI(location.pathname).endsWith('/' + f)) api.flush().finally(() => location.reload()); });
+      es.onerror = () => { weg = true; zet(T.weg, 'fout'); };
+    })();
+    return api;
+  })();
+  apply();
 })();
 </script>
 </html>

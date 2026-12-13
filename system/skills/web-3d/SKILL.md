@@ -60,7 +60,7 @@ For decoration only: **don't use an engine at all** — lightweight effects.
   text alternative and a non-3D fallback (image/video/DOM).
 - Keyboard: any interactive 3D control needs a DOM equivalent. Don't trap focus
   in the canvas.
-- Prove it: run axe / [[uxray]] — a 3D hero must not become a content or focus
+- Prove it: run axe or a UI-critique skill: a 3D hero must not become a content or focus
   black hole.
 
 ## Output

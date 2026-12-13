@@ -40,11 +40,12 @@ the check reports INFO rather than failing.
 | Script | What it does |
 |---|---|
 | `factory-check.sh` | Validates a factory layout against the expected lanes. |
-| `factory-doctor.sh` | Reports health per lane and fails on command-line secret leaks in any lane. |
+| `factory-doctor.sh` | Reports health per lane, checks deliverables, the origin backup and lane drift (`factory-health.py`), and fails on command-line secret leaks in any lane. |
 | `factory-inventory.sh` | Lists projects and flags which ones deserve a factory. |
 | `factory-promote.sh` | Moves next to live, refusing detached, unrelated or dev-unmerged lanes. |
 | `factory-registry.sh` | Tracks the known factories. |
 | `factory-release.sh` | Cuts a tracked-files-only release and records the evidence. |
+| `factory-publish-github.py` | Publishes release tags to GitHub as one sanitized commit per release, on top of the public branch; dry run by default. |
 | `factory-rollback.sh` | Returns live to the previous release. |
 | `factory-test.sh` | Checks lane ancestry and optional language policy, then runs the configured tests. |
 | `factory-lane-origin.sh` | Requires live HEAD in next and next HEAD in dev. |
@@ -56,7 +57,41 @@ The registry and doctor normalize two layouts: the default `standard` layout
 (`framework.dev/next/live` and `releases.root`). Composite factories can provide
 additional station measurements through `obeya.stations`; their own release
 tooling stays independent. Unknown profiles fail closed. See `SKILL.md` for the
-profile contract. Other commands continue to use the standard layout.
+profile contract. Test, promote, rollback, lane-origin, language and leakscan
+read their lanes through the same normalizer; release still uses the standard
+layout.
+
+## Deliverables (optional)
+
+The profile says where the lanes are; `deliverables` says what the factory
+ships, where to, and from which lane. It works beside either profile, and the
+single `distribution` block stays valid as the prose form of one deliverable.
+
+```json
+"deliverables": [
+  { "id": "example-site", "kind": "site", "path": "sites/example",
+    "channel": "static host", "from": "next",
+    "deploy": "host deploy <next>/sites/example" }
+]
+```
+
+`id`, `path` (relative to the lane root) and `from` (`dev`, `next` or `live`)
+are required; `kind` is `app`, `site`, `package` or `other`; `channel`,
+`release`, `deploy` and `check` are text. `factory-doctor.sh` fails on schema
+errors, warns when `path` is missing in the `from` lane, and warns when a
+`deploy` command names the dev lane while shipping from next or live.
+
+## Lane health
+
+`factory-doctor.sh` also warns, without any network fetch, when:
+
+- the dev lane repository has no `origin` remote, or its dev branch is ahead of
+  its upstream. Opt out with `"backup": {"origin": "none", "reason": "..."}`;
+  the reason is printed as an uncounted NOTE.
+- next is more than `laneDrift.maxBehind` commits (default 50) behind the dev
+  branch, or live that far behind next.
+
+See `SKILL.md` for the exact rules.
 
 Each script reads `factory.json` for its paths and commands. The generic
 `factory-release.sh` reads the next lane's `VERSION`, then its `package.json`
@@ -109,7 +144,8 @@ fails closed.
 
 The scripts target bash 3.2, the version macOS ships. They therefore read command
 output with a `while read` loop instead of `mapfile`, which bash 4 introduced.
-The source checkout's `check-bash32.sh` enforces this.
+`bash -n` on bash 5 does not catch a bash 4 construct; run a changed script under
+macOS `/bin/bash` to be sure.
 
 See `SKILL.md` for the full workflow, including when a project has earned a
 factory and when it has not.

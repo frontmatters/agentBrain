@@ -2,7 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SETTINGS="$HOME/.claude/settings.json"
+# The brain this addon belongs to: AGENTBRAIN_DIR when the addon runs from a copy
+# (the isolated install test), else three levels up, like every bundled addon.
+BRAIN_ROOT="${AGENTBRAIN_DIR:-$(cd "$HERE/../../.." && pwd)}"
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$BRAIN_ROOT/scripts/lib/agent-dirs.sh"
+SETTINGS="$(claude_settings_file)"
 COMMAND="python3 \"$HERE/claude-pretooluse-secret-guard.py\""
 # Registration is explicit: this script is only run on the owner's request.
 mkdir -p "$(dirname "$SETTINGS")"

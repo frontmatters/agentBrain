@@ -14,7 +14,6 @@ description: >-
   internet for new skills — use skill-finder directly for that. skill-finder
   and skill-auditor are third-party skills that agentBrain does not ship;
   install them separately to use those steps.
-related: [import-external-skill]
 ---
 
 # skills — local skill lifecycle orchestrator
@@ -57,7 +56,14 @@ into the vault wins over the bundled copy of the same id, as in `addons.sh`. An
 `available` add-on is one `bash scripts/addons.sh enable <id>` away from being
 linked. `--json` prints `{"schema": 1, "skills": [...]}` with the keys `name`,
 `source`, `state`, `kind` (null outside add-ons), `description`, `deprecated`
-(boolean) and `replaced_by` (null or a skill name).
+(boolean), `replaced_by` (null or a skill name), `experimental` (boolean) and
+`experimental_uses` (integer, 0 when not experimental). New keys are only ever
+added within schema 1.
+
+A skill with a `deprecated:` block gets `[deprecated → /x]` after its
+description; one with an `experimental:` block gets `[experimental, N use(s)]`
+(an add-on may carry that block in its manifest.md). See "Experimental skills
+and add-ons" in `system/skills.md` for the block and the two-uses rule.
 
 The doctor keeps it honest: `scripts/checks/check-skills-catalogue.sh` fails when
 an add-on SKILL.md `name:` is not the add-on id or its description is missing,

@@ -4,8 +4,8 @@
  * The ONE place in agentBrain that knows how to run a one-shot text completion
  * through whatever host coding agent is installed. No provider is hard-coded:
  * each agent uses whatever model/provider the user already has active, so a
- * machine with only Claude Code (or only Copilot, or only Ollama) works with no
- * extra key.
+ * machine with only Claude Code (or only Pi, or only Ollama) works with no extra
+ * key. Copilot, Gemini and Codex are detected but skipped (see "Tool-less only").
  *
  * Consumers (youtube-digest, …) call `runActiveAgent(prompt)` and never name a
  * specific agent. This file legitimately enumerates agents — it is the agnostic
@@ -34,6 +34,8 @@
  *   bun system/lib/host-agent.ts "<prompt>"               # prompt as arg
  *   (exit 0 + completion on stdout, or exit 1 if no agent produced output)
  */
+
+import { isCloudModel } from "./llm-config";
 
 export interface AgentAdapter {
   name: string;
@@ -79,20 +81,23 @@ export function cleanOllama(raw: string): string {
   return stripAnsi(raw).trim();
 }
 
-/** Pick a local Ollama model. Honors AGENTBRAIN_OLLAMA_MODEL, else the first
- *  non-":cloud" model (cloud models need auth), else any listed model. */
-export async function pickOllamaModel(): Promise<string | null> {
-  const env = process.env.AGENTBRAIN_OLLAMA_MODEL;
-  if (env) return env;
-  const raw = await runCmd(["ollama", "list"], null, 10_000);
-  if (!raw) return null;
-  const models = raw
+/** The first local model in `ollama list` output, or null. Never a cloud model: the prompt
+ *  is private text, and a cloud model would send it off the machine (OWASP LLM02). */
+export function chooseOllamaModel(listOutput: string): string | null {
+  const models = listOutput
     .split("\n")
     .slice(1) // header row
     .map((l) => l.split(/\s+/)[0])
     .filter((m): m is string => !!m && m !== "NAME");
-  const local = models.filter((m) => !m.endsWith(":cloud"));
-  return local[0] ?? models[0] ?? null;
+  return models.find((m) => !isCloudModel(m)) ?? null;
+}
+
+/** Pick a local Ollama model. Honors AGENTBRAIN_OLLAMA_MODEL, else chooseOllamaModel(). */
+export async function pickOllamaModel(): Promise<string | null> {
+  const env = process.env.AGENTBRAIN_OLLAMA_MODEL;
+  if (env) return env;
+  const raw = await runCmd(["ollama", "list"], null, 10_000);
+  return raw ? chooseOllamaModel(raw) : null;
 }
 
 export const AGENTS: AgentAdapter[] = [
@@ -108,8 +113,11 @@ export const AGENTS: AgentAdapter[] = [
     name: "claude",
     bin: "claude",
     verified: false,
-    toolless: true, // --tools "": disables every built-in tool
-    build: (p) => ({ cmd: ["claude", "-p", "--tools", "", "--output-format", "text", p] }),
+    // --tools "" disables the built-in tools; --strict-mcp-config with no --mcp-config
+    // loads no MCP server either, so the prompt cannot reach a write tool such as
+    // agentbrain's brain_save_learning.
+    toolless: true,
+    build: (p) => ({ cmd: ["claude", "-p", "--tools", "", "--strict-mcp-config", "--output-format", "text", p] }),
   },
   {
     name: "copilot",

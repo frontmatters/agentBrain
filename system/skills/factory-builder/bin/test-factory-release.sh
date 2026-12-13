@@ -31,5 +31,11 @@ echo 1.1.0 > "$F/tool-dev/VERSION" && g -C "$F/tool-dev" commit -q -am two && g 
 g -C "$F/tool-next" merge -q --ff-only tool-dev
 rel; rc=$?
 [ "$rc" = 3 ] && grep -q "is not next" "$T/out" && [ ! -e "$F/releases/tool-v1.1.0.tar.gz" ] && ok "next ahead of live (promote failed or skipped): refused, nothing built" || bad "ahead: rc=$rc $(tail -2 "$T/out")"
+g -C "$F/tool" merge -q --ff-only tool-dev
+mkdir -p "$F/tool-dev/docs" && printf -- '- [ ] open item\n' > "$F/tool-dev/docs/backlog.md"
+echo 1.2.0 > "$F/tool-dev/VERSION" && g -C "$F/tool-dev" add -A && g -C "$F/tool-dev" commit -q -m three && g -C "$F/tool-dev" tag v1.2.0
+g -C "$F/tool-next" merge -q --ff-only tool-dev && g -C "$F/tool" merge -q --ff-only tool-dev
+rel; rc=$?
+[ "$rc" = 3 ] && grep -q "backlog or gaplog" "$T/out" && [ ! -e "$F/releases/tool-v1.2.0.tar.gz" ] && ok "a tracked backlog in the lane: refused, nothing built" || bad "backlog in payload: rc=$rc $(tail -2 "$T/out")"
 echo "test-factory-release: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

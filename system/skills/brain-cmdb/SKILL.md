@@ -1,7 +1,7 @@
 ---
 name: brain-cmdb
 description: Query the CMDB — the type:device + type:integration notes and their typed relations (hosted_on/depends_on/provides). Use to see what runs on a host, what depends on a CI, or to regenerate the ## Relations sections.
-argument-hint: "[--space <slug>] list | register <ci>|--backfill | show <ci> | runs-on <host> | what-depends-on <ci> | provides <ci> | resolve <ci|ci-id> | rename <old> <new> | sync"
+argument-hint: "[--space <slug>] list | here | runs-here <ci> | register <ci>|--backfill | show <ci> | runs-on <host> | what-depends-on <ci> | provides <ci> | resolve <ci|ci-id> | rename <old> <new> | sync"
 user-invocable: true
 ---
 
@@ -24,6 +24,8 @@ brain-cmdb [--space <slug>] list          # every CI (devices + integrations + o
 brain-cmdb register <ci>                   # mint/print a CI's stable ci- id (opt a project in)
 brain-cmdb register --backfill             # mint ci- ids for every device + integration
 brain-cmdb show <ci>                       # a CI + its three relation fields
+brain-cmdb here                            # this machine's device CI (slug or hostname: match)
+brain-cmdb runs-here <ci>                  # 0: run it here (or not designated) · 3: it belongs elsewhere
 brain-cmdb runs-on <host>                  # CIs with hosted_on: <host>
 brain-cmdb what-depends-on <ci>            # reverse deps ("if <ci> is down, what breaks?")
 brain-cmdb provides <ci>                   # CIs that list <ci> under provides
@@ -32,7 +34,8 @@ brain-cmdb rename <old> <new>              # rename a CI + rewrite referrers (ci
 brain-cmdb sync                            # regenerate every CI's ## Relations from frontmatter
 ```
 
-CI data is private — the bin reads `${AGENTBRAIN_LOCAL_DIR:-~/agentBrain/local}`.
+CI data is private — the bin reads the vault through `scripts/lib/vault.sh` (falling back to
+`<brain>/vault`); `AGENTBRAIN_LOCAL_DIR` overrides it with a hermetic CI tree for tests.
 
 ## Identity, projects, and spaces
 
@@ -46,7 +49,36 @@ CI data is private — the bin reads `${AGENTBRAIN_LOCAL_DIR:-~/agentBrain/local
   `AGENTBRAIN_CONTEXT`, or `system/lib/context.sh` inference), so a client's CIs stay
   sealed in `vault/spaces/<slug>/` and never leak across a boundary.
 
+## One machine for a scheduled job
+
+Several machines share one vault, so an addon's launchd job installed on each would run
+on each: two papers, two uploads, twice the model calls. Every scheduled addon runs through
+`scripts/flow/run-scheduled-addon.sh`, which asks `runs-here <addon-id>` first. To pin a
+job to one machine, give it an integration note with `hosted_on`:
+
+```yaml
+# vault/integrations/weekly-review.md
+type: integration
+hosted_on: [build-host]
+```
+
+No note or no `hosted_on`: the job runs wherever it is installed, as before. Host names
+compare normalised (lowercase, letters and digits): `hostname -s` StudioBookM3 matches a
+device note `studio-book-m3` or one whose `hostname:` says so. `here` and `runs-here` read
+the personal CMDB unless `--space` is given; a job must not follow the owner's active space.
+
 ## Coverage
 
 Run `bash scripts/checks/check-cmdb-coverage.sh` (advisory) to find real infrastructure
 with no CI, or CIs with no relationships.
+
+Every device gets a CMDB check: the coverage check reads the tailnet (`tailscale status
+--json`, every device that ever joined, online or not) and the hosts in `~/.ssh/config`,
+and reports each one that no device or integration note in **any** space identifies, by
+file name or by its own frontmatter (`hostname`, `tailscale_ip`, `lan_ip`, an alias). A
+name mentioned in another note's body does not count. Session start lists them under
+"Devices not in the CMDB" (`scripts/flow/update-startup-context.sh`). A device you do not
+want to track goes in `vault/config/cmdb-ignore.txt`, one name per line.
+
+Run `brain-cmdb` from `~` or pass `--space`: run from inside a client repo it infers that
+client's space and lists only its CIs.

@@ -18,8 +18,11 @@
 #   - a failed/offline fetch aborts cleanly: no half-pull, nothing changed.
 #   - doctor --user gates EVERY channel, edge included; a broken HEAD is rejected.
 set -euo pipefail
+_BU_DIR="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)"
 # shellcheck disable=SC1091
-. "$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)/installer/prompt-helper.sh"
+. "$_BU_DIR/installer/prompt-helper.sh"
+# shellcheck source=lib/agent-dirs.sh
+. "$_BU_DIR/lib/agent-dirs.sh"
 
 
 # Default repo: resolve the ~/agentBrain alias (the switchable symlink `brain use`
@@ -139,7 +142,7 @@ CHANNEL_SH="$REPO/scripts/channel.sh"
 # must still be able to take updates. check-onboarding reports 'pending' (exit 0)
 # under this env instead of failing the gate.
 export AGENTBRAIN_ONBOARDING_PENDING_OK=1
-# --user: the install's health. A release carries no framework tests (P9), so
+# --user: the install's health. A release carries no framework tests, so
 # --fast, which runs them, could not pass on one and would roll back every update.
 [ "${DOCTOR_CMD:-}" = "" ] && DOCTOR_CMD="bash $REPO/scripts/checks/doctor.sh --user"
 
@@ -295,7 +298,7 @@ rewire() {
     bash "$REPO/scripts/setup/setup-skills.sh" >/dev/null 2>&1 </dev/null || \
       warn "skill re-wire skipped/failed — run: bash $REPO/scripts/setup/setup-skills.sh"
   fi
-  if [ -f "$REPO/scripts/configure-pi.sh" ] && { [ -d "${AGENTBRAIN_HOME:-$HOME}/.pi/agent" ] || command -v pi >/dev/null 2>&1; }; then
+  if [ -f "$REPO/scripts/configure-pi.sh" ] && { [ -d "$(pi_agent_dir)" ] || command -v pi >/dev/null 2>&1; }; then
     bash "$REPO/scripts/configure-pi.sh" >/dev/null 2>&1 </dev/null || \
       warn "Pi re-wire skipped/failed — run: bash $REPO/scripts/configure-pi.sh"
   fi

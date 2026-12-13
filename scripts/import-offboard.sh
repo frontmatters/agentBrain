@@ -233,7 +233,7 @@ rm -rf "$EXTRACT_DIR"
 
 echo ""
 echo "Running doctor..."
-(cd "$VAULT" && bash scripts/checks/doctor.sh --summary) || true
+(cd "$VAULT" && bash scripts/checks/doctor.sh --user --summary) || true
 
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"

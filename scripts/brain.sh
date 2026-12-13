@@ -31,6 +31,8 @@ HERE="$(cd -P "$(dirname "$src")/.." && pwd)" # the checkout this script lives i
 # Tools (npm/node/bun) live in user-scoped installs — load them before probing.
 # shellcheck disable=SC1091
 source "$HERE/scripts/lib/_toolpaths.sh"
+# shellcheck source=scripts/lib/agent-dirs.sh disable=SC1091
+source "$HERE/scripts/lib/agent-dirs.sh"
 
 # Convention: <base> = live, <base>-dev = dev, <base>-next = prerelease.
 # Override with BRAIN_LIVE/BRAIN_DEV/BRAIN_NEXT.
@@ -127,10 +129,16 @@ COMMANDS
   onboard [--defaults]
                     Model-free personalization wizard (onboard-wizard.sh)
   addons [...]      Add-ons layer (proxies addons.sh: status, install, ...)
-  remind [...]      Dated reminders: "text" --on YYYY-MM-DD; list (table, --wide, --plain); done <id-prefix>
+  remind [...]      Dated reminders: "text" --on YYYY-MM-DD; list (table, --wide, --plain); done|cancel <id-prefix>
   tool-update       Stage/check/switch/finish/rollback an agent CLI without replacing running files
+  ssh-hosts         Apply/check private device-based SSH aliases (never syncs keys)
   vault             Where your knowledge lives, which checkouts share it, and
                     anything sitting outside it that never syncs
+  dashboard [open|start|stop|restart|status|autostart|layout ...]
+                    Agent Dashboard: live view of the running Claude Code and
+                    Pi tabs (the agent-dashboard add-on). Bare 'brain dashboard'
+                    starts it when needed and opens the page; autostart
+                    enable|disable|status starts it at login
   harness [start|stop|autostart ...]
                     Start the agentBrain Harness web UI; when already running,
                     opens the browser instead. (start is the explicit alias;
@@ -152,6 +160,7 @@ EXAMPLES
   brain update --check  # is there a newer release on my channel?
   brain channel set edge # follow the moving edge (the branch HEAD; mode unchanged)
   brain wire            # after an update/rename: re-link skills + Pi everywhere
+  brain dashboard       # open the Agent Dashboard (starts it when needed)
   brain harness         # start the agentBrain Harness web UI (same as: brain harness start)
 
 HOW IT WORKS
@@ -162,8 +171,64 @@ HOW IT WORKS
 EOF
 }
 
+# Tools -> one tool -> what to do with it. The header says where the tool
+# stands; the actions follow from it. A switched tool is "on trial": keep it
+# (finish) or go back (rollback). An idle one can be updated (Pi only: the
+# other tools have no registry lookup yet). Status is read-only
+# and returns to the action menu, so it can be checked between steps.
+tools_menu() {
+	local tool name ms phase current previous latest header newer action
+	ab_prompt_choose --default pi "Which tool?" \
+		pi "Pi" claude "Claude" opencode "OpenCode" gemini "Gemini" || exit 0
+	tool="$REPLY_ID"
+	case "$tool" in pi) name=Pi ;; claude) name=Claude ;; opencode) name=OpenCode ;; *) name=Gemini ;; esac
+	while :; do
+		ms="$(bash "$HERE/scripts/tool-update.sh" "$tool" menu-state 2>/dev/null)" || ms=""
+		phase="$(printf '%s\n' "$ms" | sed -n 's/^phase=//p')"
+		current="$(printf '%s\n' "$ms" | sed -n 's/^current=//p')"
+		previous="$(printf '%s\n' "$ms" | sed -n 's/^previous=//p')"
+		latest="$(printf '%s\n' "$ms" | sed -n 's/^latest=//p')"
+		newer=""; [ -z "$latest" ] || [ "$latest" = "$current" ] || newer="$latest"
+		local rows=(status "check — open sessions and the next step")
+		if [ "$phase" = trial ]; then
+			header="$name ${current:-?} on trial · ${previous:-the old version} kept as fallback"
+			rows+=(finish   "keep ${current:-this version} — remove ${previous:-the old version}${newer:+, then update to $newer}"
+			       rollback "go back to ${previous:-the previous version}")
+		else
+			header="$name ${current:-not found}"
+			if [ -n "$newer" ]; then
+				header+=" · $newer available"
+				rows+=(update "update to $newer — try it while ${current:-the current version} stays as fallback")
+			elif [ "$tool" = pi ] && [ -n "$latest" ]; then
+				header+=" · up to date"
+			fi
+		fi
+		[ -z "$newer" ] || [ "$phase" != trial ] || header+=" · $newer available"
+		ab_prompt_choose --default status "$header" "${rows[@]}" || exit 0
+		action="$REPLY_ID"
+		case "$action" in
+			status) bash "$HERE/scripts/tool-update.sh" "$tool" || true; echo ;;
+			update) exec bash "$HERE/scripts/tool-update.sh" "$tool" guide ;;
+			finish)
+				ab_prompt_confirm --default no "Keep $name ${current:-} and remove ${previous:-the old version}?" || continue
+				exec bash "$HERE/scripts/tool-update.sh" "$tool" finish ;;
+			rollback)
+				ab_prompt_confirm --default no "Go back to $name ${previous:-the previous version}?" || continue
+				exec bash "$HERE/scripts/tool-update.sh" "$tool" rollback ;;
+		esac
+	done
+}
+
 # Bare `brain` on a real terminal: a small menu-flow for the day-2 tasks.
 # Scripted use (no TTY) keeps the old contract: bare `brain` prints status.
+# The Agent Dashboard is an add-on: resolve its directory like addons.sh does (an
+# installed copy in the vault wins over the bundled one), only when it is needed.
+dashboard_bin() {
+	# shellcheck source=scripts/lib/addons-path.sh disable=SC1091
+	. "$HERE/scripts/lib/addons-path.sh"
+	printf '%s/bin/agent-dashboard' "$(addon_dir agent-dashboard)"
+}
+
 brain_menu() {
 	echo "brain v$BRAIN_VERSION"
 	# Ids, not row numbers: this menu maps a position onto a command, and adding
@@ -175,10 +240,12 @@ brain_menu() {
 	)
 	# The Harness row only where the Harness is installed: a row that can only
 	# answer "not installed" is noise in a menu.
+	[ -x "$(dashboard_bin)" ] && rows+=(dashboard "dashboard — live view of your agent tabs")
 	command -v abh >/dev/null 2>&1 && rows+=(harness "harness — open the web UI")
 	rows+=(
-		update  "update — pull the latest"
-		wire    "wire — re-link skills + Pi"
+		update      "update — update agentBrain"
+		tool-update "tools — status and updates of Pi, Claude, OpenCode, Gemini"
+		wire        "wire — re-link skills + Pi"
 		onboard "onboard — personalization questions"
 		doctor  "doctor — health check of this install"
 	)
@@ -186,8 +253,9 @@ brain_menu() {
 		exit 0
 	fi
 	case "$REPLY_ID" in
-		doctor) exec bash "$HERE/scripts/brain.sh" doctor ;;
-		*)      exec bash "$HERE/scripts/brain.sh" "$REPLY_ID" ;;
+		doctor)      exec bash "$HERE/scripts/brain.sh" doctor ;;
+		tool-update) tools_menu ;;
+		*)           exec bash "$HERE/scripts/brain.sh" "$REPLY_ID" ;;
 	esac
 }
 
@@ -210,7 +278,7 @@ status)
 		echo "alias : $ALIAS"
 		dv="$(ver_of "$BRAIN_DEV")"
 		lv="$(ver_of "$BRAIN_LIVE")"
-		if [ "$dv" = "$lv" ]; then state="in sync"; else state="differ — run deploy-dev-to-live"; fi
+		if [ "$dv" = "$lv" ]; then state="in sync"; else state="differ"; fi
 		dd="$(drift_of "$BRAIN_DEV")"
 		echo "dev   : v$dv${dd:+   ($dd)}"
 		# The prerelease checkout is optional; only report it when it exists,
@@ -312,6 +380,10 @@ tool-update)
 	shift
 	exec bash "$HERE/scripts/tool-update.sh" "$@"
 	;;
+ssh-hosts)
+	shift
+	exec python3 "$HERE/scripts/ssh-hosts.py" "$@"
+	;;
 vault)
 	shift
 	# Where the knowledge actually lives, and what is NOT in it.
@@ -367,6 +439,14 @@ vault)
 	exit 0
 	;;
 
+dashboard)
+	shift
+	# The dashboard is the agent-dashboard add-on; brain only forwards to its CLI,
+	# so the add-on stays the one place that knows how to run it.
+	_dash="$(dashboard_bin)"
+	[ -x "$_dash" ] || { echo "brain: the agent-dashboard add-on is missing — run: brain addons install agent-dashboard" >&2; exit 1; }
+	exec "$_dash" "${@:-open}"
+	;;
 harness)
 	shift
 	command -v abh >/dev/null 2>&1 || { echo "brain: agentBrain Harness is not installed — install @agentbrain-harness/abh first" >&2; exit 1; }
@@ -378,12 +458,9 @@ harness)
 		[ -n "$port" ] || return 1
 		echo "http://localhost:$port"
 	}
-	open_url() {
-		case "$(uname -s)" in
-			Darwin) open "$1" 2>/dev/null || echo "  $1" ;;
-			*) command -v xdg-open >/dev/null 2>&1 && xdg-open "$1" || echo "  $1" ;;
-		esac
-	}
+	# shellcheck source=scripts/lib/desktop.sh disable=SC1091
+	. "$HERE/scripts/lib/desktop.sh"
+	open_url() { open_target "$1" 2>/dev/null || echo "  $1"; }
 	case "${1:-start}" in
 	start|"")
 		if url="$(abh_web_url)"; then
@@ -471,7 +548,7 @@ wire)
 		wire_part "skills (all detected agents)" "$HERE/scripts/setup/setup-skills.sh"
 	fi
 	if [ "$WIRE_ONLY" != "skills" ]; then
-		if [ -d "$AGENTBRAIN_HOME/.pi/agent" ] || command -v pi >/dev/null 2>&1; then
+		if [ -d "$(pi_agent_dir)" ] || command -v pi >/dev/null 2>&1; then
 			wire_part "Pi deep integration (extensions + skills + tsconfig)" "$HERE/scripts/configure-pi.sh"
 		elif [ "$WIRE_QUIET" -eq 0 ]; then
 			echo "· Pi not detected — skipped (install Pi, then: brain wire --pi)"

@@ -230,6 +230,7 @@ on `PATH`; otherwise it falls back to static validation. Example: `test: bun tes
 | `wraps_source` | `adapter` | the tool's factory or repository, as a path or URL **without credentials** (user info in a URL is a FAIL) |
 | `wraps_version` | `adapter`, when it depends on one | pinned or minimum version of the wrapped tool (e.g. `">=0.22,<0.30"`) |
 | `license` | optional; required for `vendored` | SPDX id (`Apache-2.0`, `MIT`, `PolyForm-Noncommercial-1.0.0`, …); **absent = the framework default (`Apache-2.0`)**. Stamp it when adopting an addon under a different license |
+| `provides` | optional | space/comma-separated skill names this add-on puts into an agent's skills dir itself, outside `setup-skills.sh` (a marketplace install, its own installer). While the add-on is enabled, `check-skill-links.sh` counts them as known instead of warning that they live outside agentBrain |
 | `requires` | optional | space/comma-separated addon ids this addon depends on; each must be a known addon (check-addons enforces). Runtime is **soft**: `addons.sh check` warns when a required addon isn't enabled — install is never blocked |
 | `runtime_requires` | optional | space/comma-separated external runtime capabilities (`ollama`, `uv`, `devbox`, …); each must be a known `platform_has` capability (check-addons enforces). `addons.sh check` warns when missing; enabling an add-on offers to install them (opt-in). |
 | `shorthand` | optional | lowercase handle; while the addon is **enabled**, surfaces as a glossary term (`<short>` → the addon's name). Precedence: user-local > core (`ab`,`moc`) > addon-derived |
@@ -262,6 +263,14 @@ deprecated:
 - `check-deprecations.sh` (doctor-wired) scans every frontmatter artifact for these
   blocks and **warns once `remove_after` passes** — extend its `SCAN_GLOBS` to cover
   a new artifact type (agent-config, pi-config, themes, …); frontmatter-only.
+
+#### Experimental (the start of the lifecycle)
+
+The opposite end has a block too. An own add-on scaffolded with
+`addons.sh new` starts with an `experimental:` block (`since`, `uses`,
+optional `promote_when`) in its SKILL.md or manifest.md, and `addons.sh
+promote` needs two recorded uses before it moves it into `system/addons/`.
+See "Experimental skills and add-ons" in `system/skills.md`.
 
 #### Runtime deprecation (non-frontmatter artifacts)
 

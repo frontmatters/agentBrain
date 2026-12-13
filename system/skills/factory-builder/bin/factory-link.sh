@@ -15,7 +15,7 @@
 #     "nextChangesData": "..."      optional: what the next lane migrates in
 #   }                               data it shares with live (config, a db)
 #
-# Hard rule (owner, 2026-09-30): every command answers --version with exit 0
+# Hard rule: every command answers --version with exit 0
 # and a version number, in the live lane and in next. --check runs both.
 #
 # Lanes share the user's data. A next lane that rewrites it rewrites it for

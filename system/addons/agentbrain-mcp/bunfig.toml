@@ -1,0 +1,3 @@
+[test]
+# Keep the suite out of whatever vault AGENTBRAIN_VAULT names.
+preload = ["./src/tests/setup.ts"]

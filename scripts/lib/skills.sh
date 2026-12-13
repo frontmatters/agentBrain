@@ -3,7 +3,8 @@
 # lib/skills.sh — shared addon-skill linking, sourced by setup-skills.sh (Claude
 # Code + Copilot CLI) and configure-pi.sh (Pi). Single source of truth so the
 # agents can never diverge on how an enabled addon's SKILL.md becomes a usable
-# skill. Pure helpers: every root is passed in, no globals, no stdout.
+# skill. Pure helpers: every root is passed in, no globals; the helpers that
+# answer a question (provided, foreign, canonical paths) print, the rest are silent.
 
 # Only when the resolver is not loaded yet: sourcing vault.sh (re)sets and
 # exports VAULT_DIR, which would overwrite the vault a caller resolved itself
@@ -21,29 +22,137 @@ skilllib_is_brain_link() {
 	[[ "$target" == *"/system/skills/"* || "$target" == *"/local/skills/"* || "$target" == *"/vault/skills/"* || "$target" == *"/system/addons/"* || "$target" == *"/vault/addons/"* || "$target" == *"/local/addons/"* ]]
 }
 
-# skilllib_sync_addon_skills <dest_dir> <addons_root> <state_root> <brain_root>
-#   dest_dir    agent skills dir (e.g. ~/.claude/skills, ~/.pi/agent/skills)
-#   addons_root <brain>/system/addons
-#   state_root  where enabled-markers live (<brain>/local/addons or $ADDONS_STATE)
-#   brain_root  symlink-target prefix (the stable brain alias)
+# skilllib_foreign_skills <skills-dir> [allow ...]: the entries in an agent's skills
+# dir that agentBrain did not put there, one name per line. Ours is a brain link, an addon folder whose SKILL.md is a brain link, or
+# a link into the brain's pi-config skills (Pi's own, linked by configure-pi.sh);
+# anything else, a copied folder or a link into another tree, is foreign. Names in
+# [allow] are skipped, as are dotfiles and plain files (not skills).
+# pi-config is matched here and not in skilllib_is_brain_link on purpose: that one
+# also decides what setup-skills.sh prunes, and must not claim Pi's links.
+skilllib_foreign_skills() {
+	local dir="$1" entry name a
+	shift
+	[ -d "$dir" ] || return 0
+	for entry in "$dir"/*; do
+		[ -d "$entry" ] || [ -L "$entry" ] || continue
+		name="$(basename "$entry")"
+		for a in "$@"; do [ "$a" = "$name" ] && continue 2; done
+		skilllib_is_brain_link "$entry" && continue
+		[ -L "$entry" ] && [[ "$(readlink "$entry")" == *"/pi-config/skills/"* ]] && continue
+		[ -d "$entry" ] && skilllib_is_brain_link "$entry/SKILL.md" && continue
+		printf '%s\n' "$name"
+	done
+}
+
+# skilllib_provided_skills <state-root> <addons-roots>: the skill names that enabled
+# add-ons install into agent dirs themselves, read from each manifest's `provides:`
+# (space/comma-separated), one per line. <addons-roots> is colon-separated, like
+# skilllib_sync_addon_skills. A registry pointer such as anthropic-skills follows its
+# upstream instead of being linked by setup-skills.sh, so its skills are known, not
+# foreign.
+skilllib_provided_skills() {
+	local state_root="$1" addons_roots="$2" roots=() r m id line name
+	IFS=':' read -r -a roots <<< "$addons_roots"
+	for r in "${roots[@]}"; do
+		[ -n "$r" ] && [ -d "$r" ] || continue
+		for m in "$r"/*/manifest.md; do
+			[ -f "$m" ] || continue
+			id="$(basename "$(dirname "$m")")"
+			[ -f "$state_root/$id/enabled" ] || continue
+			# Frontmatter only: the first block between --- lines.
+			line="$(awk 'NR==1 && $0!="---"{exit} NR>1 && $0=="---"{exit} /^provides:/{sub(/^provides:[ \t]*/,""); print; exit}' "$m")"
+			for name in $(printf '%s' "$line" | tr ',' ' '); do printf '%s\n' "$name"; done
+		done
+	done
+}
+
+# _skilllib_canon <path>: the one physical spelling of a path, so a vault
+# reached through ~/agentBrain, through vault/ in a checkout and through its
+# real directory compares equal; a path that does not exist (yet) only loses a
+# trailing slash. CDPATH= keeps cd from printing.
+_skilllib_canon() {
+	local p head tail=""
+	# A path that does not exist yet is resolved through its deepest existing ancestor:
+	# on a fresh install <alias>/vault/addons is not there yet, and comparing it as text
+	# leaves alias -> checkout -> vault -> the real vault unresolved, so the vault's own
+	# state would look foreign.
+	head="${1%/}"; [ -n "$head" ] || head="$1"
+	while [ -n "$head" ] && [ ! -d "$head" ]; do
+		tail="/${head##*/}$tail"
+		case "$head" in */*) head="${head%/*}" ;; *) head="" ;; esac
+	done
+	# shellcheck disable=SC1007  # CDPATH= clears the variable for this one cd
+	if [ -n "$head" ]; then p="$(CDPATH= cd -P "$head" 2>/dev/null && pwd -P)$tail"; else p="${1%/}"; fi
+	# POSIX lets a leading // mean something else, so pwd -P keeps it; here it
+	# is the same tree and must compare equal.
+	case "$p" in //*) p="${p#/}" ;; esac
+	printf '%s' "$p"
+}
+
+# skilllib_foreign_state_guard <dest_dir> <state_root>
+#
+# The prune loop in skilllib_sync_addon_skills removes every addon-skill link
+# whose addon has no `enabled` marker in <state_root>. Handed a state root that
+# is not the vault's (a test fixture, a sandbox) together with the real agent
+# skill dirs, it therefore removes every addon skill from ~/.claude, ~/.copilot
+# and ~/.pi at once. A foreign state
+# may sync only into a sandbox: a destination inside AGENTBRAIN_HOME (when that
+# is set and is not the login home) or a destination outside both the login
+# home and $HOME. Everything else is refused loudly, so the mistake shows up in
+# the test that makes it, not on the next doctor run. All paths are compared
+# in their physical spelling. Returns 1 and explains when it refuses.
+skilllib_foreign_state_guard() {
+	local dest_dir="$1" state_root="$2"
+	local vault state dest login_home home sandbox
+	vault="$(_skilllib_canon "$(vault_dir)")"
+	state="$(_skilllib_canon "$state_root")"
+	case "$state" in "$vault"|"$vault"/*) return 0 ;; esac
+	# A destination that does not exist holds nothing to prune, so it is only
+	# normalised by text; an existing one is compared physically.
+	dest="$(_skilllib_canon "$dest_dir")"
+	# The login home from the passwd entry, so an overridden HOME cannot hide
+	# the real one. The name is validated before it reaches eval.
+	local user; user="$(id -un 2>/dev/null || true)"
+	case "$user" in *[!A-Za-z0-9._-]*|'') user="" ;; esac
+	if [ -n "$user" ]; then login_home="$(_skilllib_canon "$(eval "printf '%s' ~$user")")"; else login_home="/nonexistent"; fi
+	home="$(_skilllib_canon "${HOME:-/nonexistent}")"
+	if [ -n "${AGENTBRAIN_HOME:-}" ]; then
+		sandbox="$(_skilllib_canon "$AGENTBRAIN_HOME")"
+		# A sandbox is a tree that does not contain the login home:
+		# AGENTBRAIN_HOME=/Users would otherwise qualify every real home. A
+		# fixture that sets HOME and AGENTBRAIN_HOME to the same throwaway dir
+		# is the normal test shape and stays allowed.
+		case "$login_home" in "$sandbox"|"$sandbox"/*) sandbox="" ;; esac
+		if [ -n "$sandbox" ]; then
+			case "$dest" in "$sandbox"/*) return 0 ;; esac
+		fi
+	fi
+	case "$dest" in
+		"$login_home"/*|"$home"/*|"$login_home"|"$home")
+			printf 'skills: refusing to sync %s\n  add-on state: %s\n  this vault:   %s\n  The state is not this vault'"'"'s (ADDONS_STATE?) and the destination is under the real home. Point AGENTBRAIN_HOME at a sandbox that contains the destination, or point the state at the vault.\n' "$dest_dir" "$state_root" "$vault" >&2
+			return 1 ;;
+	esac
+	return 0
+}
+
+# skilllib_sync_addon_skills <dest_dir> <addons_roots> <state_root> <brain_root>
+#   dest_dir     agent skills dir (e.g. ~/.claude/skills, ~/.pi/agent/skills)
+#   addons_roots colon-separated add-on roots, e.g. "system/addons:vault/addons"
+#   state_root   where enabled-markers live (<brain>/vault/addons or $ADDONS_STATE)
+#   brain_root   symlink-target prefix (the stable brain alias)
 #
 # Links each ENABLED addon's SKILL.md into <dest_dir>/<id>/SKILL.md (the file, not
 # the whole addon dir, so manifest/README/bin never leak in), and prunes any
 # addon-skill link whose addon is now disabled or gone. Never clobbers a user's
 # own (non-brain) skill of the same id. Idempotent.
-# Link the SKILL.md of every ENABLED addon into an agent's skills dir.
 #
-# addons_roots is a colon-separated list, the same shape addon-package.sh has
-# always used ("system/addons:vault/addons"). It used to be a single root, and
-# only ever got system/addons, so a private addon in the vault could ship a
-# SKILL.md that no agent ever saw. The packager accepted that addon as a source
-# and the linker did not: two layers disagreeing about what an addon is.
-#
-# It cannot be fixed by calling this twice. The prune loop below removes any
-# link whose addon is absent from the root it was given, so a second call would
-# delete everything the first one made.
+# Every root comes in one call: with system/addons alone, a private addon in the
+# vault would ship a SKILL.md that no agent ever sees. Calling this once per root
+# does not work either: the prune loop removes any link whose addon is absent
+# from the roots it was given, so a second call would delete what the first made.
 skilllib_sync_addon_skills() {
 	local dest_dir="$1" addons_roots="$2" state_root="$3" brain_root="$4"
+	skilllib_foreign_state_guard "$dest_dir" "$state_root" || return 1
 	mkdir -p "$dest_dir"
 
 	local roots=() r
@@ -62,9 +171,8 @@ skilllib_sync_addon_skills() {
 				continue
 			fi
 			mkdir -p "$dest_dir/$id"
-			# Link to the root it was actually found in. This used to be
-			# hard-coded to system/addons regardless of the root passed in, so
-			# any other root would have produced a dangling link.
+			# Link to the root it was actually found in: a fixed system/addons
+			# target would dangle for an addon from any other root.
 			ln -sfn "${src%/}/SKILL.md" "$target"
 		done
 	done
@@ -118,20 +226,22 @@ skilllib_link_standalone_skills() {
 	done
 }
 
-# skilllib_prune_orphaned_skills <dest_dir> <vault_root>
-#
-# Removes standalone brain-skill symlinks whose source skill no longer exists in
-# <vault_root>/system/skills or <vault_root>/local/skills. Addon-skill links live
-# at <dest_dir>/<id>/SKILL.md (a dir, not a top-level symlink) and are pruned by
-# skilllib_sync_addon_skills instead, so they are untouched here. Silent.
 # skilllib_vault_dir <brain_root> — use the shared vault resolver, including
 # the explicit override used by relocated vaults and fixture tests.
 skilllib_vault_dir() {
 	vault_dir "$1"
 }
 
+# skilllib_prune_orphaned_skills <dest_dir> <brain_root>
+#
+# Removes standalone brain-skill symlinks whose source skill no longer exists in
+# <brain_root>/system/skills or in the vault's skills/ (skilllib_vault_dir). A
+# link may still point through the vault's former name, local/, so that spelling
+# is recognised too. Addon-skill links live at <dest_dir>/<id>/SKILL.md (a dir,
+# not a top-level symlink) and are pruned by skilllib_sync_addon_skills instead,
+# so they are untouched here. Silent.
 skilllib_prune_orphaned_skills() {
-	local dest_dir="$1" vault_root="$2"
+	local dest_dir="$1" brain_root="$2"
 	[ -d "$dest_dir" ] || return 0
 	local link name
 	for link in "$dest_dir"/*; do
@@ -142,7 +252,7 @@ skilllib_prune_orphaned_skills() {
 			*) continue ;;
 		esac
 		name="$(basename "$link")"
-		if [ ! -f "$vault_root/system/skills/$name/SKILL.md" ] && [ ! -f "$(skilllib_vault_dir "$vault_root")/skills/$name/SKILL.md" ]; then
+		if [ ! -f "$brain_root/system/skills/$name/SKILL.md" ] && [ ! -f "$(skilllib_vault_dir "$brain_root")/skills/$name/SKILL.md" ]; then
 			rm -f "$link"
 		fi
 	done

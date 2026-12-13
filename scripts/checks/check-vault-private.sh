@@ -18,6 +18,13 @@ fi
 # High-confidence credential patterns only. Private URLs/project names are allowed in vault/.
 SECRET_PATTERN='(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|\bsk-[A-Za-z0-9_-]{20,}|\bsk-ant-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|-----BEGIN (RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|xox[baprs]-[A-Za-z0-9-]{20,}|[a-z]+://[^[:space:]/:@]+:[^[:space:]@/]+@[^[:space:]/]+)|eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+'
 
+# Placeholder credentials in a URL (user:pass, u:p, <user>:<password>, x:***) are
+# documentation, not secrets: a note that explains credential scrubbing quotes them,
+# and a digest quoting that note repeats them. Left in, they block every vault
+# sync until someone notices. Neutralised per match before the second test, so a
+# real secret on the same line still fails.
+PLACEHOLDER_USERINFO='://(user(name)?|u|x+|<[^>[:space:]]*>|\.\.\.):(pass(word)?|pwd|pw|p|secret|token|x+|\*+|<[^>[:space:]]*>|\.\.\.)@'
+
 hits="$({
 	cd "$LOCAL_DIR"
 	if command -v rg >/dev/null 2>&1; then
@@ -25,7 +32,9 @@ hits="$({
 	else
 		grep -RInE --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=backups --exclude-dir=quarantine --exclude=scan-patterns.js "$SECRET_PATTERN" . || true
 	fi
-})"
+} | while IFS= read -r line; do
+	printf '%s\n' "$line" | sed -E "s#${PLACEHOLDER_USERINFO}#://@#g" | grep -qE "$SECRET_PATTERN" && printf '%s\n' "$line"
+done || true)"
 
 if [[ -n "$hits" ]]; then
 	printf 'Private local check failed. Likely plaintext secret(s) found in vault/:\n' >&2

@@ -4,9 +4,13 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 AGENT_HOME="${AGENTBRAIN_HOME:-$HOME}"
+
+BRAIN_ROOT="${AGENTBRAIN_DIR:-$(cd "$HERE/../../.." && pwd)}"
+# shellcheck source=scripts/lib/agent-dirs.sh
+. "$BRAIN_ROOT/scripts/lib/agent-dirs.sh"
 MODE="${1:-install}"
 HOOK_REAL="$HERE/claude-precompact-hook.sh"
-SETTINGS="$AGENT_HOME/.claude/settings.json"
+SETTINGS="$(claude_settings_file)"
 # Register via the active-brain alias when it exists, so `brain use dev|live` flips the hook
 # (like skills/configure-pi). Fall back to this checkout's path if there is no alias.
 ALIAS_BASE="${BRAIN_ALIAS:-$AGENT_HOME/agentBrain}"
@@ -17,7 +21,7 @@ else
 fi
 
 claude_register() {
-  [ -d "$AGENT_HOME/.claude" ] || { echo "Skip Claude (no ~/.claude)"; return 0; }
+  [ -d "$(claude_config_dir)" ] || { echo "Skip Claude (no $(claude_config_dir))"; return 0; }
   [ -f "$SETTINGS" ] || echo '{}' > "$SETTINGS"
   cp "$SETTINGS" "$SETTINGS.bak"
   python3 - "$SETTINGS" "$HOOK" "$1" <<'PY'

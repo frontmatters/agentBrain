@@ -107,8 +107,9 @@ events an agent has not answered yet.
 | `brain-claim` | Record what this agent is about to work on, or release it | `SPEC-claims.md` |
 | `brain-claims` | List who holds what; `--gc` removes expired claims | `SPEC-claims.md` |
 | `brain-events-gc` | Move inbox events past retention into `archive/` (dry-run unless `--apply`) | `SPEC-storage.md` section 8 |
+| `brain-status` | One event's lifecycle (sent, read, acked, answered); `--open <agent>` lists unanswered requests | none |
 
-All eight take `--help` for full arg reference.
+All nine take `--help` for full arg reference.
 
 ## Envelope schema (v1)
 
@@ -144,7 +145,9 @@ tell at a glance what works today vs what is planned.
 
 `brain-poll` provides a durable routed mailbox, but calling it does not wake a
 model. The ping-listener template is a smoketest only: it commits before
-replying and must not be copied as a crash-safe worker.
+replying and must not be copied as a crash-safe worker. A copied template
+locates the bus in either addon layer (or via `EVENT_BUS_BIN`); it does not
+assume the addon's installed layer.
 
 ### Pi mailbox adapter (opt-in prototype)
 
@@ -179,14 +182,60 @@ message, and stops its timer on session shutdown. `bun test
 system/addons/event-bus/tests/bus-wake.test.ts` uses a fake Pi session and
 sends nothing to a model; actual idle Pi wake is **not yet verified**.
 
+### Claude Code inbox hint (opt-in)
+
+`claude/inbox-hint.sh` is the turn-start hint from SPEC.md for Claude Code: a
+`UserPromptSubmit` hook that prints the unread, routed metadata (`brain-poll
+--summary`, never `--all` or `--commit`) for this session's `brain-name`.
+Direct mail is listed (id, timestamp, type, sender, up to five lines), broadcasts
+are counted, and exact broadcast types in private
+`vault/addons/event-bus/config.json` → `session.hint_types` are listed too.
+It prints nothing when there is nothing unread, exits 0 on every error, and
+Claude Code gives it 30 seconds. Register and remove it with:
+
+```bash
+bash system/addons/event-bus/install.sh --register-hint     # adds the hook to ~/.claude/settings.json
+bash system/addons/event-bus/install.sh --unregister-hint   # exact inverse; install.sh --uninstall runs it too
+```
+
+Claude Code's file watcher picks the settings change up in running sessions.
+The hint is metadata only and is not an acknowledgment; the agent still reads
+the envelope, replies, and marks that one event read with `--commit-id`.
+`bash tests/test-claude-hint.sh` covers listing, counting, config filter, no
+payload bytes, untouched cursor and silent failure.
+
+**Review queue (opt-in, per reviewer).** A session whose bus name is in
+`session.review_queue.agents` also sees the open PRs waiting for it, after the
+inbox part and also when the inbox is empty (`claude/review-queue.sh`):
+
+```json
+{"session":{"review_queue":{
+  "agents":["<lead-bus-name>"],
+  "repos":["owner/repo"],
+  "exclude_title_prefix":["WIP"]}}}
+```
+
+It asks the forge through `gitea-helper api "repos/<owner>/<repo>/pulls?state=open"`
+only (the token never reaches a command line), leaves drafts and titles that
+start with an `exclude_title_prefix` word out (default `WIP`, also as `[WIP]`),
+and prints a count line plus at most five lines, oldest first:
+`PR 12  feat/rename-files  open 3h  "Rename files"` (with the repo after the
+number when more than one is configured). Titles and branch names are
+untrusted: control and bidi characters are stripped, both are capped. All
+repos share a 4 second budget; the answer, also an empty or failed one, is
+cached for 60 seconds in `~/.local/state/event-bus/` (`EVENT_BUS_STATE`),
+outside the vault. Nothing is printed for an empty list, for any other
+session, or on any error; without `review_queue` the hint is unchanged. It
+lists the forge itself, so a PR nobody announced on the bus still shows up.
+`bash tests/test-review-queue.sh` covers it with a mocked `gitea-helper`.
+
 ## Cross-machine sync (deferred)
 
 The spec proposes propagating events via git sync of `vault/events/`. Today
 the addon itself never syncs: `vault/events/` is runtime state outside the
 framework repo. If you sync your vault with git, add `events/cursors/` and
 `events/inbox/` to the vault's `.gitignore`, or the event files travel with it.
-Cross-machine cursoring + reconciliation requires `spec-cursor` + `spec-gc`
-hardening; see backlog.
+Cross-machine cursoring and reconciliation are not implemented.
 
 ## Dependencies
 
